@@ -700,7 +700,7 @@ a {
   align-items: center;
   gap: 11px;
   padding: 0 19px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border)
 }
 
 .brand-mark {
