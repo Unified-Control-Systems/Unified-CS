@@ -1,0 +1,45 @@
+
+import {
+  Controller,
+  Get,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+
+import type { Request } from 'express';
+
+import {
+  AuthenticatedUser,
+  JwtAuthGuard,
+} from '../auth/guards/jwt-auth.guard.js';
+
+import { AuthorizationService } from './authorization.service.js';
+
+interface AuthenticatedRequest extends Request {
+  user: AuthenticatedUser;
+}
+
+@Controller('authorization')
+@UseGuards(JwtAuthGuard)
+export class AuthorizationController {
+  constructor(
+    private readonly authorizationService: AuthorizationService,
+  ) {}
+
+  /**
+   * Return the effective permissions of the authenticated user.
+   */
+  @Get('me/permissions')
+  async getMyPermissions(
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const permissions =
+      await this.authorizationService.getUserPermissions(
+        request.user,
+      );
+
+    return {
+      permissions,
+    };
+  }
+}
