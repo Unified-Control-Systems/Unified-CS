@@ -1,7 +1,13 @@
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+// import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
@@ -12,7 +18,6 @@ import {
   Moon,
   ChevronDown,
   Command,
-  UserRound,
   Settings,
   LogOut,
   Check,
@@ -42,6 +47,18 @@ interface NotificationsResponse {
   unreadCount: number;
 }
 
+function subscribeToHydration() {
+  return () => {};
+}
+
+function getClientSnapshot() {
+  return true;
+}
+
+function getServerSnapshot() {
+  return false;
+}
+
 function formatRelativeTime(dateString: string): string {
   const date = new Date(dateString);
 
@@ -50,6 +67,7 @@ function formatRelativeTime(dateString: string): string {
   }
 
   const seconds = Math.floor((date.getTime() - Date.now()) / 1000);
+
   const formatter = new Intl.RelativeTimeFormat("en", {
     numeric: "auto",
   });
@@ -75,12 +93,21 @@ export function Topbar({
   unreadNotifications = 0,
 }: TopbarProps) {
   const router = useRouter();
+
   const { resolvedTheme, setTheme } = useTheme();
+
+  // Prevent theme-dependent markup from causing hydration mismatches.
+  const mounted = useSyncExternalStore(
+  subscribeToHydration,
+  getClientSnapshot,
+  getServerSnapshot,
+);
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+
   const [notificationCount, setNotificationCount] =
     useState(unreadNotifications);
 
@@ -101,6 +128,7 @@ export function Topbar({
     ? `${currentUser.firstName.charAt(0)}${currentUser.lastName.charAt(0)}`.toUpperCase()
     : "—";
 
+  // Close dropdowns when clicking outside the topbar.
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
       if (
@@ -119,6 +147,7 @@ export function Topbar({
     };
   }, []);
 
+  // Fetch notifications from the authenticated Next.js API route.
   async function loadNotifications() {
     setLoadingNotifications(true);
     setNotificationError("");
@@ -138,7 +167,9 @@ export function Topbar({
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Unable to load notifications");
+        throw new Error(
+          data.message || "Unable to load notifications",
+        );
       }
 
       const result = data as NotificationsResponse;
@@ -156,6 +187,7 @@ export function Topbar({
     }
   }
 
+  // Open or close the notification dropdown.
   async function toggleNotifications() {
     const shouldOpen = !notificationsOpen;
 
@@ -167,6 +199,7 @@ export function Topbar({
     }
   }
 
+  // Mark an individual notification as read.
   async function markAsRead(notificationId: string) {
     setMarkingReadId(notificationId);
     setNotificationError("");
@@ -188,7 +221,9 @@ export function Topbar({
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Unable to update notification");
+        throw new Error(
+          data.message || "Unable to update notification",
+        );
       }
 
       setNotifications((previous) =>
@@ -215,6 +250,7 @@ export function Topbar({
     }
   }
 
+  // Log out through the Next.js API route.
   async function handleLogout() {
     setLoggingOut(true);
     setLogoutError("");
@@ -228,15 +264,20 @@ export function Topbar({
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Unable to log out");
+        throw new Error(
+          data.message || "Unable to log out",
+        );
       }
 
       router.replace("/login");
       router.refresh();
     } catch (error) {
       setLogoutError(
-        error instanceof Error ? error.message : "Unable to log out",
+        error instanceof Error
+          ? error.message
+          : "Unable to log out",
       );
+
       setLoggingOut(false);
     }
   }
@@ -261,6 +302,7 @@ export function Topbar({
       </div>
 
       <div className="topbar-right">
+        {/* Global search */}
         <label className="global-search">
           <Search size={17} className="muted-icon" />
 
@@ -277,19 +319,24 @@ export function Topbar({
 
         <div className="topbar-divider" />
 
+        {/* Theme toggle */}
         <button
           type="button"
           className="icon-button theme-toggle"
           aria-label={
-            resolvedTheme === "dark"
-              ? "Switch to light theme"
-              : "Switch to dark theme"
+            !mounted
+              ? "Change theme"
+              : resolvedTheme === "dark"
+                ? "Switch to light theme"
+                : "Switch to dark theme"
           }
           onClick={() =>
             setTheme(resolvedTheme === "dark" ? "light" : "dark")
           }
         >
-          {resolvedTheme === "dark" ? (
+          {!mounted ? (
+            <Sun size={19} />
+          ) : resolvedTheme === "dark" ? (
             <Sun size={19} />
           ) : (
             <Moon size={19} />
@@ -333,12 +380,16 @@ export function Topbar({
 
               {loadingNotifications ? (
                 <div className="popover-empty">
-                  <LoaderCircle className="animate-spin" size={22} />
+                  <LoaderCircle
+                    className="animate-spin"
+                    size={22}
+                  />
                   <span>Loading notifications...</span>
                 </div>
               ) : notificationError ? (
                 <div className="popover-error">
                   {notificationError}
+
                   <button
                     type="button"
                     onClick={loadNotifications}
@@ -358,7 +409,9 @@ export function Topbar({
                     <div
                       key={notification.id}
                       className={`notification-item ${
-                        notification.isRead ? "" : "notification-unread"
+                        notification.isRead
+                          ? ""
+                          : "notification-unread"
                       }`}
                     >
                       <div className="notification-content">
@@ -402,7 +455,7 @@ export function Topbar({
 
         <div className="topbar-divider profile-divider" />
 
-        {/* Profile */}
+        {/* Profile dropdown */}
         <div className="topbar-popover-anchor">
           <button
             type="button"
@@ -418,6 +471,7 @@ export function Topbar({
 
             <div className="profile-copy">
               <span className="profile-name">{fullName}</span>
+
               <span className="profile-role">
                 {currentUser?.email ?? "Loading..."}
               </span>
@@ -430,6 +484,7 @@ export function Topbar({
             <div className="topbar-popover profile-popover">
               <div className="popover-user">
                 <div className="avatar">{initials}</div>
+
                 <div>
                   <strong>{fullName}</strong>
                   <span>{currentUser?.email}</span>
@@ -451,7 +506,9 @@ export function Topbar({
               </button>
 
               {logoutError && (
-                <div className="popover-error">{logoutError}</div>
+                <div className="popover-error">
+                  {logoutError}
+                </div>
               )}
 
               <button
@@ -461,10 +518,14 @@ export function Topbar({
                 onClick={handleLogout}
               >
                 {loggingOut ? (
-                  <LoaderCircle size={16} className="animate-spin" />
+                  <LoaderCircle
+                    size={16}
+                    className="animate-spin"
+                  />
                 ) : (
                   <LogOut size={16} />
                 )}
+
                 {loggingOut ? "Signing out..." : "Sign out"}
               </button>
             </div>
