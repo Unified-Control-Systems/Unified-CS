@@ -7,6 +7,8 @@ import { PrismaModule } from './common/database/prisma.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 
+import { AuthorizationModule } from './modules/authorization/authorization.module.js';
+
 @Module({
   imports: [
     HealthModule,
@@ -14,6 +16,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     AuthModule,
     DashboardModule,
     NotificationsModule,
+    AuthorizationModule
   ],
   controllers: [AppController],
   providers: [AppService],
