@@ -8,6 +8,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 
 import { AuthorizationModule } from './modules/authorization/authorization.module.js';
+import { RolesModule } from './modules/roles/roles.module.js';
 
 @Module({
   imports: [
@@ -16,7 +17,8 @@ import { AuthorizationModule } from './modules/authorization/authorization.modul
     AuthModule,
     DashboardModule,
     NotificationsModule,
-    AuthorizationModule
+    AuthorizationModule, 
+    RolesModule
   ],
   controllers: [AppController],
   providers: [AppService],
