@@ -35,6 +35,7 @@ describe('Authentication, RBAC & Multi-Tenancy (e2e)', () => {
   it('authenticates seeded admin, checks permissions, and verifies Roles CRUD + refresh/logout', async () => {
     const { accessToken, refreshToken } = await loginViaHttp(
       ctx.app,
+      'demo-organization',
       'admin@unified-cs.local',
       'Admin@12345',
     );
@@ -158,6 +159,7 @@ describe('Authentication, RBAC & Multi-Tenancy (e2e)', () => {
 
     const viewerTokens = await loginViaHttp(
       ctx.app,
+      viewerTenant.organizationSlug,
       'viewer@it.local',
       'Password@123',
     );
@@ -169,6 +171,7 @@ describe('Authentication, RBAC & Multi-Tenancy (e2e)', () => {
 
     const otherTokens = await loginViaHttp(
       ctx.app,
+      otherTenant.organizationSlug,
       'admin@other-it.local',
       'Password@123',
     );

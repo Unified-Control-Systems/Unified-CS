@@ -1,3 +1,4 @@
+
 import {
   Injectable,
   UnauthorizedException,
@@ -21,12 +22,30 @@ export class AuthService {
   ) {}
 
   async login(loginDto: LoginDto) {
-    const { email, password } = loginDto;
+    const { organizationSlug, email, password } = loginDto;
 
+    // 1. Resolve the tenant.
+    const organization = await this.prisma.organization.findUnique({
+      where: {
+        slug: organizationSlug,
+      },
+      select: {
+        id: true,
+        isActive: true,
+      },
+    });
+
+    if (!organization || !organization.isActive) {
+      throw new UnauthorizedException(
+        'Invalid organization or credentials',
+      );
+    }
+
+    // 2. Find the user strictly inside the resolved tenant.
     const user = await this.prisma.user.findFirst({
       where: {
+        organizationId: organization.id,
         email,
-        isActive: true,
       },
     });
 
@@ -34,6 +53,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
+    // 3. Verify credentials.
     const passwordMatches = await bcrypt.compare(
       password,
       user.passwordHash,
@@ -43,10 +63,12 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    if (user.status !== 'ACTIVE') {
+    // 4. Reject inactive accounts.
+    if (!user.isActive || user.status !== 'ACTIVE') {
       throw new UnauthorizedException('User account is not active');
     }
 
+    // 5. Issue tokens.
     const accessToken = await this.createAccessToken(
       user.id,
       user.organizationId,
@@ -102,18 +124,36 @@ export class AuthService {
         },
       },
       include: {
-        user: true,
+        user: {
+          include: {
+            organization: {
+              select: {
+                isActive: true,
+              },
+            },
+          },
+        },
       },
     });
 
     if (!session) {
-      throw new UnauthorizedException('Invalid or expired refresh token');
+      throw new UnauthorizedException(
+        'Invalid or expired refresh token',
+      );
     }
 
     const user = session.user;
 
-    if (!user.isActive || user.status !== 'ACTIVE') {
-      throw new UnauthorizedException('User account is not active');
+    // A session is invalid if either its user or organization
+    // is no longer active.
+    if (
+      !user.isActive ||
+      user.status !== 'ACTIVE' ||
+      !user.organization.isActive
+    ) {
+      throw new UnauthorizedException(
+        'User or organization is inactive',
+      );
     }
 
     const newRefreshToken = this.createRefreshToken();
@@ -126,6 +166,7 @@ export class AuthService {
       user.organizationId,
     );
 
+    // Rotate the refresh token atomically.
     await this.prisma.$transaction(async (tx) => {
       const revoked = await tx.session.updateMany({
         where: {
@@ -159,30 +200,30 @@ export class AuthService {
   }
 
   async logout(logoutDto: LogoutDto) {
-  const refreshTokenHash = this.hashRefreshToken(
-    logoutDto.refreshToken,
-  );
-
-  const result = await this.prisma.session.updateMany({
-    where: {
-      refreshTokenHash,
-      revokedAt: null,
-    },
-    data: {
-      revokedAt: new Date(),
-    },
-  });
-
-  if (result.count === 0) {
-    throw new UnauthorizedException(
-      'Invalid or already revoked refresh token',
+    const refreshTokenHash = this.hashRefreshToken(
+      logoutDto.refreshToken,
     );
-  }
 
-  return {
-    message: 'Logout successful',
-  };
-}
+    const result = await this.prisma.session.updateMany({
+      where: {
+        refreshTokenHash,
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
+
+    if (result.count === 0) {
+      throw new UnauthorizedException(
+        'Invalid or already revoked refresh token',
+      );
+    }
+
+    return {
+      message: 'Logout successful',
+    };
+  }
 
   private async createAccessToken(
     userId: string,
