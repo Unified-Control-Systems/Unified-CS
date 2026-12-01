@@ -1,0 +1,718 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+
+import {
+  PaymentMethod,
+  PurchaseOrderStatus,
+  PurchaseRequestStatus,
+  StockMovementType,
+  SupplierInvoiceStatus,
+} from '../../generated/prisma/client.js';
+import { PrismaService } from '../../common/database/prisma.service.js';
+import { StockLedgerService } from '../inventory/stock-ledger.service.js';
+import {
+  CreateGoodsReceiptDto,
+  CreatePurchaseOrderDto,
+  CreatePurchaseRequestDto,
+  CreateSupplierInvoiceDto,
+  RecordSupplierPaymentDto,
+  RejectPurchaseRequestDto,
+} from './dto/purchasing.dto.js';
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function generateDocNumber(prefix: string): string {
+  const stamp = Date.now().toString(36).toUpperCase();
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `${prefix}-${stamp}-${rand}`;
+}
+
+@Injectable()
+export class PurchasingService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly stockLedger: StockLedgerService,
+  ) {}
+
+  private async assertSupplierInOrg(organizationId: string, supplierId: string) {
+    const supplier = await this.prisma.supplier.findFirst({
+      where: { id: supplierId, organizationId },
+    });
+    if (!supplier) throw new NotFoundException('Supplier not found');
+    return supplier;
+  }
+
+  private async assertWarehouseInOrg(
+    organizationId: string,
+    warehouseId: string,
+  ) {
+    const warehouse = await this.prisma.warehouse.findFirst({
+      where: { id: warehouseId, organizationId },
+    });
+    if (!warehouse) throw new NotFoundException('Warehouse not found');
+    return warehouse;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Purchase Requests & Approvals
+  // ---------------------------------------------------------------------------
+
+  async findAllRequests(organizationId: string) {
+    return this.prisma.purchaseRequest.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        requestedBy: { select: { id: true, firstName: true, lastName: true } },
+        approvedBy: { select: { id: true, firstName: true, lastName: true } },
+        items: {
+          include: {
+            product: { select: { id: true, sku: true, name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async createRequest(
+    organizationId: string,
+    userId: string,
+    dto: CreatePurchaseRequestDto,
+  ) {
+    const productIds = [...new Set(dto.items.map((item) => item.productId))];
+    const products = await this.prisma.product.findMany({
+      where: { organizationId, id: { in: productIds } },
+      select: { id: true, costPrice: true },
+    });
+    const productMap = new Map(products.map((p) => [p.id, p]));
+    if (productMap.size !== productIds.length) {
+      throw new NotFoundException('One or more products were not found');
+    }
+
+    return this.prisma.purchaseRequest.create({
+      data: {
+        organizationId,
+        requestNumber: generateDocNumber('PR'),
+        requestedById: userId,
+        status: PurchaseRequestStatus.DRAFT,
+        neededByDate: dto.neededByDate ? new Date(dto.neededByDate) : undefined,
+        notes: dto.notes?.trim(),
+        items: {
+          create: dto.items.map((item) => {
+            const product = productMap.get(item.productId)!;
+            return {
+              organizationId,
+              productId: item.productId,
+              quantity: item.quantity,
+              estimatedUnitCost: roundMoney(
+                item.estimatedUnitCost ?? Number(product.costPrice),
+              ),
+              notes: item.notes?.trim(),
+            };
+          }),
+        },
+      },
+      include: {
+        items: {
+          include: {
+            product: { select: { id: true, sku: true, name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async submitRequest(organizationId: string, id: string) {
+    const request = await this.prisma.purchaseRequest.findFirst({
+      where: { id, organizationId },
+    });
+    if (!request) throw new NotFoundException('Purchase request not found');
+    if (request.status !== PurchaseRequestStatus.DRAFT) {
+      throw new BadRequestException(
+        `Only DRAFT purchase requests can be submitted (current: ${request.status})`,
+      );
+    }
+
+    return this.prisma.purchaseRequest.update({
+      where: { id },
+      data: { status: PurchaseRequestStatus.SUBMITTED },
+    });
+  }
+
+  async approveRequest(organizationId: string, userId: string, id: string) {
+    const request = await this.prisma.purchaseRequest.findFirst({
+      where: { id, organizationId },
+    });
+    if (!request) throw new NotFoundException('Purchase request not found');
+    if (request.status !== PurchaseRequestStatus.SUBMITTED) {
+      throw new BadRequestException(
+        `Only SUBMITTED purchase requests can be approved (current: ${request.status})`,
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.purchaseRequest.update({
+        where: { id },
+        data: {
+          status: PurchaseRequestStatus.APPROVED,
+          approvedById: userId,
+          approvedAt: new Date(),
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'PURCHASE_REQUEST_APPROVED',
+          entity: 'PurchaseRequest',
+          entityId: id,
+          metadata: { requestNumber: request.requestNumber },
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  async rejectRequest(
+    organizationId: string,
+    userId: string,
+    id: string,
+    dto: RejectPurchaseRequestDto,
+  ) {
+    const request = await this.prisma.purchaseRequest.findFirst({
+      where: { id, organizationId },
+    });
+    if (!request) throw new NotFoundException('Purchase request not found');
+    if (request.status !== PurchaseRequestStatus.SUBMITTED) {
+      throw new BadRequestException(
+        `Only SUBMITTED purchase requests can be rejected (current: ${request.status})`,
+      );
+    }
+
+    return this.prisma.purchaseRequest.update({
+      where: { id },
+      data: {
+        status: PurchaseRequestStatus.REJECTED,
+        approvedById: userId,
+        approvedAt: new Date(),
+        rejectionReason: dto.rejectionReason?.trim(),
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Purchase Orders
+  // ---------------------------------------------------------------------------
+
+  async findAllOrders(organizationId: string) {
+    return this.prisma.purchaseOrder.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        supplier: { select: { id: true, code: true, name: true } },
+        warehouse: { select: { id: true, code: true, name: true } },
+        purchaseRequest: { select: { id: true, requestNumber: true } },
+        items: {
+          include: {
+            product: { select: { id: true, sku: true, name: true } },
+          },
+        },
+        goodsReceipts: {
+          select: { id: true, receiptNumber: true, receivedAt: true },
+        },
+      },
+    });
+  }
+
+  async createOrder(
+    organizationId: string,
+    userId: string,
+    dto: CreatePurchaseOrderDto,
+  ) {
+    await Promise.all([
+      this.assertSupplierInOrg(organizationId, dto.supplierId),
+      this.assertWarehouseInOrg(organizationId, dto.warehouseId),
+    ]);
+
+    if (dto.purchaseRequestId) {
+      const pr = await this.prisma.purchaseRequest.findFirst({
+        where: { id: dto.purchaseRequestId, organizationId },
+      });
+      if (!pr) throw new NotFoundException('Purchase request not found');
+      if (pr.status !== PurchaseRequestStatus.APPROVED) {
+        throw new BadRequestException(
+          'Purchase request must be APPROVED before creating a purchase order',
+        );
+      }
+    }
+
+    const productIds = [...new Set(dto.items.map((item) => item.productId))];
+    const products = await this.prisma.product.findMany({
+      where: { organizationId, id: { in: productIds } },
+      select: { id: true, costPrice: true },
+    });
+    const productMap = new Map(products.map((p) => [p.id, p]));
+    if (productMap.size !== productIds.length) {
+      throw new NotFoundException('One or more products were not found');
+    }
+
+    const resolvedItems = dto.items.map((item) => {
+      const product = productMap.get(item.productId)!;
+      const unitCost = roundMoney(
+        item.unitCost !== undefined ? item.unitCost : Number(product.costPrice),
+      );
+      const lineTotal = roundMoney(unitCost * item.quantityOrdered);
+      return {
+        productId: item.productId,
+        quantityOrdered: item.quantityOrdered,
+        unitCost,
+        lineTotal,
+      };
+    });
+
+    const subtotal = roundMoney(
+      resolvedItems.reduce((sum, item) => sum + item.lineTotal, 0),
+    );
+    const taxAmount = roundMoney(dto.taxAmount ?? 0);
+    const totalAmount = roundMoney(subtotal + taxAmount);
+
+    return this.prisma.purchaseOrder.create({
+      data: {
+        organizationId,
+        poNumber: generateDocNumber('PO'),
+        supplierId: dto.supplierId,
+        warehouseId: dto.warehouseId,
+        purchaseRequestId: dto.purchaseRequestId,
+        status: PurchaseOrderStatus.DRAFT,
+        expectedDeliveryDate: dto.expectedDeliveryDate
+          ? new Date(dto.expectedDeliveryDate)
+          : undefined,
+        subtotal,
+        taxAmount,
+        totalAmount,
+        notes: dto.notes?.trim(),
+        createdById: userId,
+        items: {
+          create: resolvedItems.map((item) => ({
+            organizationId,
+            productId: item.productId,
+            quantityOrdered: item.quantityOrdered,
+            unitCost: item.unitCost,
+            lineTotal: item.lineTotal,
+          })),
+        },
+      },
+      include: {
+        supplier: { select: { id: true, code: true, name: true } },
+        warehouse: { select: { id: true, code: true, name: true } },
+        items: {
+          include: {
+            product: { select: { id: true, sku: true, name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async sendOrder(organizationId: string, id: string) {
+    const order = await this.prisma.purchaseOrder.findFirst({
+      where: { id, organizationId },
+    });
+    if (!order) throw new NotFoundException('Purchase order not found');
+    if (order.status !== PurchaseOrderStatus.DRAFT) {
+      throw new BadRequestException(
+        `Only DRAFT purchase orders can be sent (current: ${order.status})`,
+      );
+    }
+
+    return this.prisma.purchaseOrder.update({
+      where: { id },
+      data: { status: PurchaseOrderStatus.SENT },
+    });
+  }
+
+  async cancelOrder(organizationId: string, id: string) {
+    const order = await this.prisma.purchaseOrder.findFirst({
+      where: { id, organizationId },
+    });
+    if (!order) throw new NotFoundException('Purchase order not found');
+    if (
+      order.status === PurchaseOrderStatus.PARTIALLY_RECEIVED ||
+      order.status === PurchaseOrderStatus.RECEIVED ||
+      order.status === PurchaseOrderStatus.CANCELLED
+    ) {
+      throw new BadRequestException(
+        `Cannot cancel purchase order in ${order.status} status`,
+      );
+    }
+
+    return this.prisma.purchaseOrder.update({
+      where: { id },
+      data: { status: PurchaseOrderStatus.CANCELLED },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Goods Receipts (Atomic Stock-In via StockLedgerService)
+  // ---------------------------------------------------------------------------
+
+  async findAllReceipts(organizationId: string) {
+    return this.prisma.goodsReceipt.findMany({
+      where: { organizationId },
+      orderBy: { receivedAt: 'desc' },
+      include: {
+        purchaseOrder: {
+          select: {
+            id: true,
+            poNumber: true,
+            supplier: { select: { id: true, name: true } },
+          },
+        },
+        warehouse: { select: { id: true, code: true, name: true } },
+        receivedBy: { select: { id: true, firstName: true, lastName: true } },
+        items: {
+          include: {
+            product: { select: { id: true, sku: true, name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async createGoodsReceipt(
+    organizationId: string,
+    userId: string,
+    dto: CreateGoodsReceiptDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const po = await tx.purchaseOrder.findFirst({
+        where: { id: dto.purchaseOrderId, organizationId },
+        include: { items: true },
+      });
+      if (!po) throw new NotFoundException('Purchase order not found');
+
+      if (
+        po.status !== PurchaseOrderStatus.SENT &&
+        po.status !== PurchaseOrderStatus.PARTIALLY_RECEIVED
+      ) {
+        throw new BadRequestException(
+          `Purchase order must be SENT or PARTIALLY_RECEIVED to receive goods (current: ${po.status})`,
+        );
+      }
+
+      const poItemMap = new Map(po.items.map((item) => [item.id, item]));
+      const seenItemIds = new Set<string>();
+
+      for (const line of dto.items) {
+        if (seenItemIds.has(line.purchaseOrderItemId)) {
+          throw new BadRequestException(
+            'Duplicate purchaseOrderItemId in goods receipt',
+          );
+        }
+        seenItemIds.add(line.purchaseOrderItemId);
+
+        const poItem = poItemMap.get(line.purchaseOrderItemId);
+        if (!poItem) {
+          throw new NotFoundException(
+            `Purchase order item ${line.purchaseOrderItemId} not found on this PO`,
+          );
+        }
+
+        const remaining = poItem.quantityOrdered - poItem.quantityReceived;
+        if (line.quantityReceived > remaining) {
+          throw new BadRequestException(
+            `Cannot receive ${line.quantityReceived} units (only ${remaining} remaining on PO line)`,
+          );
+        }
+      }
+
+      const receipt = await tx.goodsReceipt.create({
+        data: {
+          organizationId,
+          receiptNumber: generateDocNumber('GRN'),
+          purchaseOrderId: po.id,
+          warehouseId: po.warehouseId,
+          receivedById: userId,
+          notes: dto.notes?.trim(),
+          items: {
+            create: dto.items.map((line) => {
+              const poItem = poItemMap.get(line.purchaseOrderItemId)!;
+              return {
+                organizationId,
+                purchaseOrderItemId: poItem.id,
+                productId: poItem.productId,
+                quantityReceived: line.quantityReceived,
+              };
+            }),
+          },
+        },
+        include: {
+          items: {
+            include: {
+              product: { select: { id: true, sku: true, name: true } },
+            },
+          },
+        },
+      });
+
+      for (const line of dto.items) {
+        const poItem = poItemMap.get(line.purchaseOrderItemId)!;
+
+        await tx.purchaseOrderItem.update({
+          where: { id: poItem.id },
+          data: {
+            quantityReceived: poItem.quantityReceived + line.quantityReceived,
+          },
+        });
+
+        await this.stockLedger.applyOnHandDelta(tx, {
+          organizationId,
+          productId: poItem.productId,
+          warehouseId: po.warehouseId,
+          quantityDelta: line.quantityReceived,
+          type: StockMovementType.PURCHASE_RECEIPT,
+          referenceType: 'GOODS_RECEIPT',
+          referenceId: receipt.id,
+          userId,
+          notes: `Received via ${receipt.receiptNumber} (${po.poNumber})`,
+        });
+      }
+
+      const refreshedItems = await tx.purchaseOrderItem.findMany({
+        where: { purchaseOrderId: po.id },
+      });
+      const allReceived = refreshedItems.every(
+        (item) => item.quantityReceived >= item.quantityOrdered,
+      );
+
+      const nextPoStatus = allReceived
+        ? PurchaseOrderStatus.RECEIVED
+        : PurchaseOrderStatus.PARTIALLY_RECEIVED;
+
+      await tx.purchaseOrder.update({
+        where: { id: po.id },
+        data: { status: nextPoStatus },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'GOODS_RECEIPT_RECORDED',
+          entity: 'GoodsReceipt',
+          entityId: receipt.id,
+          metadata: {
+            receiptNumber: receipt.receiptNumber,
+            poNumber: po.poNumber,
+            nextPoStatus,
+          },
+        },
+      });
+
+      return receipt;
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Supplier Invoices & Payments
+  // ---------------------------------------------------------------------------
+
+  async findAllInvoices(organizationId: string) {
+    return this.prisma.supplierInvoice.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        supplier: { select: { id: true, code: true, name: true } },
+        purchaseOrder: { select: { id: true, poNumber: true, status: true } },
+        payments: {
+          orderBy: { paidAt: 'desc' },
+        },
+      },
+    });
+  }
+
+  async createInvoice(
+    organizationId: string,
+    userId: string,
+    dto: CreateSupplierInvoiceDto,
+  ) {
+    let supplierId = dto.supplierId;
+    let subtotal = dto.subtotal ?? 0;
+    let taxAmount = dto.taxAmount ?? 0;
+
+    if (dto.purchaseOrderId) {
+      const po = await this.prisma.purchaseOrder.findFirst({
+        where: { id: dto.purchaseOrderId, organizationId },
+      });
+      if (!po) throw new NotFoundException('Purchase order not found');
+      if (po.status === PurchaseOrderStatus.CANCELLED) {
+        throw new BadRequestException(
+          'Cannot create supplier invoice for a cancelled purchase order',
+        );
+      }
+      supplierId = po.supplierId;
+      if (dto.subtotal === undefined) subtotal = Number(po.subtotal);
+      if (dto.taxAmount === undefined) taxAmount = Number(po.taxAmount);
+    }
+
+    if (!supplierId) {
+      throw new BadRequestException(
+        'Either purchaseOrderId or supplierId must be provided',
+      );
+    }
+
+    await this.assertSupplierInOrg(organizationId, supplierId);
+
+    const roundedSubtotal = roundMoney(subtotal);
+    const roundedTax = roundMoney(taxAmount);
+    const totalAmount = roundMoney(roundedSubtotal + roundedTax);
+
+    if (totalAmount <= 0) {
+      throw new BadRequestException('Invoice total amount must be positive');
+    }
+
+    const invoiceNumber =
+      dto.invoiceNumber?.trim().toUpperCase() || generateDocNumber('SINV');
+
+    const duplicate = await this.prisma.supplierInvoice.findUnique({
+      where: { organizationId_invoiceNumber: { organizationId, invoiceNumber } },
+    });
+    if (duplicate) {
+      throw new ConflictException(
+        `Supplier invoice ${invoiceNumber} already exists`,
+      );
+    }
+
+    const invoice = await this.prisma.supplierInvoice.create({
+      data: {
+        organizationId,
+        invoiceNumber,
+        supplierId,
+        purchaseOrderId: dto.purchaseOrderId,
+        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
+        subtotal: roundedSubtotal,
+        taxAmount: roundedTax,
+        totalAmount,
+        paidAmount: 0,
+        notes: dto.notes?.trim(),
+      },
+      include: {
+        supplier: { select: { id: true, code: true, name: true } },
+        purchaseOrder: { select: { id: true, poNumber: true } },
+      },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        organizationId,
+        userId,
+        action: 'SUPPLIER_INVOICE_CREATED',
+        entity: 'SupplierInvoice',
+        entityId: invoice.id,
+        metadata: { invoiceNumber, totalAmount },
+      },
+    });
+
+    return invoice;
+  }
+
+  async recordPayment(
+    organizationId: string,
+    userId: string,
+    invoiceId: string,
+    dto: RecordSupplierPaymentDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.supplierInvoice.findFirst({
+        where: { id: invoiceId, organizationId },
+      });
+      if (!invoice) throw new NotFoundException('Supplier invoice not found');
+
+      if (
+        invoice.status === SupplierInvoiceStatus.PAID ||
+        invoice.status === SupplierInvoiceStatus.VOID
+      ) {
+        throw new BadRequestException(
+          `Cannot record payment for invoice in ${invoice.status} status`,
+        );
+      }
+
+      const amount = roundMoney(dto.amount);
+      const currentPaid = Number(invoice.paidAmount);
+      const total = Number(invoice.totalAmount);
+      const nextPaid = roundMoney(currentPaid + amount);
+
+      if (nextPaid > roundMoney(total + 0.001)) {
+        throw new BadRequestException(
+          `Payment exceeds remaining supplier balance (${roundMoney(total - currentPaid)})`,
+        );
+      }
+
+      const clampedPaid = Math.min(nextPaid, total);
+      const nextStatus =
+        clampedPaid >= total
+          ? SupplierInvoiceStatus.PAID
+          : SupplierInvoiceStatus.PARTIALLY_PAID;
+
+      const payment = await tx.supplierPayment.create({
+        data: {
+          organizationId,
+          supplierInvoiceId: invoice.id,
+          supplierId: invoice.supplierId,
+          paymentNumber: generateDocNumber('SPAY'),
+          amount,
+          method: dto.method ?? PaymentMethod.BANK_TRANSFER,
+          reference: dto.reference?.trim(),
+          notes: dto.notes?.trim(),
+          recordedById: userId,
+        },
+      });
+
+      const updatedInvoice = await tx.supplierInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          paidAmount: clampedPaid,
+          status: nextStatus,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SUPPLIER_PAYMENT_RECORDED',
+          entity: 'SupplierPayment',
+          entityId: payment.id,
+          metadata: {
+            supplierInvoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber,
+            amount,
+            nextStatus,
+          },
+        },
+      });
+
+      return { payment, invoice: updatedInvoice };
+    });
+  }
+
+  async findAllPayments(organizationId: string) {
+    return this.prisma.supplierPayment.findMany({
+      where: { organizationId },
+      orderBy: { paidAt: 'desc' },
+      include: {
+        supplier: { select: { id: true, code: true, name: true } },
+        supplierInvoice: {
+          select: { id: true, invoiceNumber: true, status: true },
+        },
+      },
+    });
+  }
+}

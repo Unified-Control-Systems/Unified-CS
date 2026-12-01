@@ -1,0 +1,740 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+
+import {
+  PaymentMethod,
+  QuotationStatus,
+  SalesInvoiceStatus,
+  SalesOrderStatus,
+  StockReservationStatus,
+} from '../../generated/prisma/client.js';
+import { PrismaService } from '../../common/database/prisma.service.js';
+import { StockLedgerService } from '../inventory/stock-ledger.service.js';
+import {
+  ConvertQuotationDto,
+  CreateQuotationDto,
+  CreateSalesInvoiceDto,
+  CreateSalesOrderDto,
+  RecordCustomerPaymentDto,
+  SalesLineItemInputDto,
+  UpdateQuotationDto,
+} from './dto/sales.dto.js';
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function generateDocumentNumber(prefix: string): string {
+  const stamp = Date.now().toString(36).toUpperCase();
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `${prefix}-${stamp}-${rand}`;
+}
+
+@Injectable()
+export class SalesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly stockLedger: StockLedgerService,
+  ) {}
+
+  private async assertCustomerInOrg(organizationId: string, customerId: string) {
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: customerId, organizationId },
+    });
+    if (!customer) throw new NotFoundException('Customer not found');
+    return customer;
+  }
+
+  private async assertWarehouseInOrg(
+    organizationId: string,
+    warehouseId: string,
+  ) {
+    const warehouse = await this.prisma.warehouse.findFirst({
+      where: { id: warehouseId, organizationId },
+    });
+    if (!warehouse) throw new NotFoundException('Warehouse not found');
+    return warehouse;
+  }
+
+  private async resolveLineItems(
+    organizationId: string,
+    items: SalesLineItemInputDto[],
+  ) {
+    const productIds = [...new Set(items.map((item) => item.productId))];
+    const products = await this.prisma.product.findMany({
+      where: { organizationId, id: { in: productIds } },
+      select: { id: true, name: true, sellingPrice: true },
+    });
+
+    const productMap = new Map(products.map((p) => [p.id, p]));
+    if (productMap.size !== productIds.length) {
+      throw new NotFoundException('One or more products were not found');
+    }
+
+    const resolved = items.map((item) => {
+      const product = productMap.get(item.productId)!;
+      const unitPrice = roundMoney(
+        item.unitPrice !== undefined
+          ? item.unitPrice
+          : Number(product.sellingPrice),
+      );
+      const lineTotal = roundMoney(unitPrice * item.quantity);
+      return {
+        productId: item.productId,
+        description: item.description?.trim() ?? product.name,
+        quantity: item.quantity,
+        unitPrice,
+        lineTotal,
+      };
+    });
+
+    const subtotal = roundMoney(
+      resolved.reduce((sum, item) => sum + item.lineTotal, 0),
+    );
+    return { resolved, subtotal };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Quotations
+  // ---------------------------------------------------------------------------
+
+  async findAllQuotations(organizationId: string) {
+    return this.prisma.quotation.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        customer: { select: { id: true, name: true, email: true } },
+        opportunity: { select: { id: true, title: true } },
+        items: {
+          include: {
+            product: { select: { id: true, sku: true, name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async createQuotation(
+    organizationId: string,
+    userId: string,
+    dto: CreateQuotationDto,
+  ) {
+    await this.assertCustomerInOrg(organizationId, dto.customerId);
+
+    if (dto.opportunityId) {
+      const opp = await this.prisma.opportunity.findFirst({
+        where: { id: dto.opportunityId, organizationId },
+      });
+      if (!opp) throw new NotFoundException('Opportunity not found');
+    }
+
+    const { resolved, subtotal } = await this.resolveLineItems(
+      organizationId,
+      dto.items,
+    );
+    const taxAmount = roundMoney(dto.taxAmount ?? 0);
+    const totalAmount = roundMoney(subtotal + taxAmount);
+
+    return this.prisma.quotation.create({
+      data: {
+        organizationId,
+        quotationNumber: generateDocumentNumber('QT'),
+        customerId: dto.customerId,
+        opportunityId: dto.opportunityId,
+        validUntil: dto.validUntil ? new Date(dto.validUntil) : undefined,
+        subtotal,
+        taxAmount,
+        totalAmount,
+        notes: dto.notes?.trim(),
+        createdById: userId,
+        items: {
+          create: resolved.map((item) => ({
+            organizationId,
+            productId: item.productId,
+            description: item.description,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            lineTotal: item.lineTotal,
+          })),
+        },
+      },
+      include: {
+        customer: { select: { id: true, name: true } },
+        items: {
+          include: {
+            product: { select: { id: true, sku: true, name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async updateQuotation(
+    organizationId: string,
+    id: string,
+    dto: UpdateQuotationDto,
+  ) {
+    const existing = await this.prisma.quotation.findFirst({
+      where: { id, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Quotation not found');
+
+    const taxAmount =
+      dto.taxAmount !== undefined ? roundMoney(dto.taxAmount) : undefined;
+    const totalAmount =
+      taxAmount !== undefined
+        ? roundMoney(Number(existing.subtotal) + taxAmount)
+        : undefined;
+
+    return this.prisma.quotation.update({
+      where: { id },
+      data: {
+        status: dto.status,
+        validUntil: dto.validUntil ? new Date(dto.validUntil) : undefined,
+        taxAmount,
+        totalAmount,
+        notes: dto.notes?.trim(),
+      },
+      include: {
+        customer: { select: { id: true, name: true } },
+        items: {
+          include: {
+            product: { select: { id: true, sku: true, name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async convertQuotationToOrder(
+    organizationId: string,
+    userId: string,
+    id: string,
+    dto: ConvertQuotationDto,
+  ) {
+    await this.assertWarehouseInOrg(organizationId, dto.warehouseId);
+
+    return this.prisma.$transaction(async (tx) => {
+      const quotation = await tx.quotation.findFirst({
+        where: { id, organizationId },
+        include: { items: true },
+      });
+      if (!quotation) throw new NotFoundException('Quotation not found');
+
+      if (
+        quotation.status === QuotationStatus.REJECTED ||
+        quotation.status === QuotationStatus.EXPIRED
+      ) {
+        throw new BadRequestException(
+          `Cannot convert quotation in ${quotation.status} status`,
+        );
+      }
+
+      const order = await tx.salesOrder.create({
+        data: {
+          organizationId,
+          orderNumber: generateDocumentNumber('SO'),
+          customerId: quotation.customerId,
+          warehouseId: dto.warehouseId,
+          quotationId: quotation.id,
+          status: SalesOrderStatus.DRAFT,
+          expectedDeliveryDate: dto.expectedDeliveryDate
+            ? new Date(dto.expectedDeliveryDate)
+            : undefined,
+          subtotal: quotation.subtotal,
+          taxAmount: quotation.taxAmount,
+          totalAmount: quotation.totalAmount,
+          notes: dto.notes?.trim() ?? quotation.notes,
+          createdById: userId,
+          items: {
+            create: quotation.items.map((item) => ({
+              organizationId,
+              productId: item.productId,
+              quantity: item.quantity,
+              unitPrice: item.unitPrice,
+              lineTotal: item.lineTotal,
+            })),
+          },
+        },
+        include: {
+          customer: { select: { id: true, name: true } },
+          warehouse: { select: { id: true, code: true, name: true } },
+          items: {
+            include: {
+              product: { select: { id: true, sku: true, name: true } },
+            },
+          },
+        },
+      });
+
+      await tx.quotation.update({
+        where: { id: quotation.id },
+        data: { status: QuotationStatus.ACCEPTED },
+      });
+
+      return order;
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sales Orders & Stock Reservation Lifecycle
+  // ---------------------------------------------------------------------------
+
+  async findAllSalesOrders(organizationId: string) {
+    return this.prisma.salesOrder.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        customer: { select: { id: true, name: true, email: true } },
+        warehouse: { select: { id: true, code: true, name: true } },
+        items: {
+          include: {
+            product: { select: { id: true, sku: true, name: true } },
+          },
+        },
+        reservations: {
+          select: { id: true, productId: true, quantity: true, status: true },
+        },
+        invoices: {
+          select: {
+            id: true,
+            invoiceNumber: true,
+            status: true,
+            totalAmount: true,
+            paidAmount: true,
+          },
+        },
+      },
+    });
+  }
+
+  async createSalesOrder(
+    organizationId: string,
+    userId: string,
+    dto: CreateSalesOrderDto,
+  ) {
+    await Promise.all([
+      this.assertCustomerInOrg(organizationId, dto.customerId),
+      this.assertWarehouseInOrg(organizationId, dto.warehouseId),
+    ]);
+
+    const { resolved, subtotal } = await this.resolveLineItems(
+      organizationId,
+      dto.items,
+    );
+    const taxAmount = roundMoney(dto.taxAmount ?? 0);
+    const totalAmount = roundMoney(subtotal + taxAmount);
+
+    return this.prisma.salesOrder.create({
+      data: {
+        organizationId,
+        orderNumber: generateDocumentNumber('SO'),
+        customerId: dto.customerId,
+        warehouseId: dto.warehouseId,
+        quotationId: dto.quotationId,
+        expectedDeliveryDate: dto.expectedDeliveryDate
+          ? new Date(dto.expectedDeliveryDate)
+          : undefined,
+        subtotal,
+        taxAmount,
+        totalAmount,
+        notes: dto.notes?.trim(),
+        createdById: userId,
+        items: {
+          create: resolved.map((item) => ({
+            organizationId,
+            productId: item.productId,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            lineTotal: item.lineTotal,
+          })),
+        },
+      },
+      include: {
+        customer: { select: { id: true, name: true } },
+        warehouse: { select: { id: true, code: true, name: true } },
+        items: {
+          include: {
+            product: { select: { id: true, sku: true, name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async confirmSalesOrder(organizationId: string, userId: string, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const order = await tx.salesOrder.findFirst({
+        where: { id, organizationId },
+        include: { items: true },
+      });
+      if (!order) throw new NotFoundException('Sales order not found');
+
+      if (order.status !== SalesOrderStatus.DRAFT) {
+        throw new BadRequestException(
+          `Only DRAFT sales orders can be confirmed (current: ${order.status})`,
+        );
+      }
+
+      for (const item of order.items) {
+        await this.stockLedger.reserveStock(tx, {
+          organizationId,
+          productId: item.productId,
+          warehouseId: order.warehouseId,
+          quantity: item.quantity,
+          referenceType: 'SALES_ORDER',
+          referenceId: order.id,
+          userId,
+          notes: `Reserved for ${order.orderNumber}`,
+        });
+
+        await tx.stockReservation.create({
+          data: {
+            organizationId,
+            salesOrderId: order.id,
+            salesOrderItemId: item.id,
+            productId: item.productId,
+            warehouseId: order.warehouseId,
+            quantity: item.quantity,
+            status: StockReservationStatus.ACTIVE,
+          },
+        });
+      }
+
+      const updated = await tx.salesOrder.update({
+        where: { id: order.id },
+        data: {
+          status: SalesOrderStatus.CONFIRMED,
+          confirmedAt: new Date(),
+        },
+        include: {
+          customer: { select: { id: true, name: true } },
+          warehouse: { select: { id: true, code: true, name: true } },
+          items: {
+            include: {
+              product: { select: { id: true, sku: true, name: true } },
+            },
+          },
+          reservations: true,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SALES_ORDER_CONFIRMED',
+          entity: 'SalesOrder',
+          entityId: order.id,
+          metadata: { orderNumber: order.orderNumber },
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  async fulfillSalesOrder(organizationId: string, userId: string, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const order = await tx.salesOrder.findFirst({
+        where: { id, organizationId },
+        include: { reservations: true },
+      });
+      if (!order) throw new NotFoundException('Sales order not found');
+
+      if (order.status !== SalesOrderStatus.CONFIRMED) {
+        throw new BadRequestException(
+          `Only CONFIRMED sales orders can be fulfilled (current: ${order.status})`,
+        );
+      }
+
+      const activeReservations = order.reservations.filter(
+        (res) => res.status === StockReservationStatus.ACTIVE,
+      );
+
+      for (const reservation of activeReservations) {
+        await this.stockLedger.fulfillReservation(tx, {
+          organizationId,
+          productId: reservation.productId,
+          warehouseId: reservation.warehouseId,
+          quantity: reservation.quantity,
+          referenceType: 'SALES_ORDER',
+          referenceId: order.id,
+          userId,
+          notes: `Dispatched for ${order.orderNumber}`,
+        });
+
+        await tx.stockReservation.update({
+          where: { id: reservation.id },
+          data: { status: StockReservationStatus.FULFILLED },
+        });
+      }
+
+      const updated = await tx.salesOrder.update({
+        where: { id: order.id },
+        data: {
+          status: SalesOrderStatus.FULFILLED,
+          fulfilledAt: new Date(),
+        },
+        include: {
+          customer: { select: { id: true, name: true } },
+          warehouse: { select: { id: true, code: true, name: true } },
+          items: {
+            include: {
+              product: { select: { id: true, sku: true, name: true } },
+            },
+          },
+          reservations: true,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SALES_ORDER_FULFILLED',
+          entity: 'SalesOrder',
+          entityId: order.id,
+          metadata: { orderNumber: order.orderNumber },
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  async cancelSalesOrder(organizationId: string, userId: string, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const order = await tx.salesOrder.findFirst({
+        where: { id, organizationId },
+        include: { reservations: true },
+      });
+      if (!order) throw new NotFoundException('Sales order not found');
+
+      if (
+        order.status === SalesOrderStatus.FULFILLED ||
+        order.status === SalesOrderStatus.CANCELLED
+      ) {
+        throw new BadRequestException(
+          `Cannot cancel sales order in ${order.status} status`,
+        );
+      }
+
+      if (order.status === SalesOrderStatus.CONFIRMED) {
+        const activeReservations = order.reservations.filter(
+          (res) => res.status === StockReservationStatus.ACTIVE,
+        );
+
+        for (const reservation of activeReservations) {
+          await this.stockLedger.releaseReservation(tx, {
+            organizationId,
+            productId: reservation.productId,
+            warehouseId: reservation.warehouseId,
+            quantity: reservation.quantity,
+            referenceType: 'SALES_ORDER',
+            referenceId: order.id,
+            userId,
+            notes: `Released reservation for cancelled ${order.orderNumber}`,
+          });
+
+          await tx.stockReservation.update({
+            where: { id: reservation.id },
+            data: { status: StockReservationStatus.RELEASED },
+          });
+        }
+      }
+
+      return tx.salesOrder.update({
+        where: { id: order.id },
+        data: { status: SalesOrderStatus.CANCELLED },
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sales Invoices & Customer Payments
+  // ---------------------------------------------------------------------------
+
+  async findAllInvoices(organizationId: string) {
+    return this.prisma.salesInvoice.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        customer: { select: { id: true, name: true, email: true } },
+        salesOrder: { select: { id: true, orderNumber: true, status: true } },
+        payments: {
+          orderBy: { paidAt: 'desc' },
+        },
+      },
+    });
+  }
+
+  async createInvoice(
+    organizationId: string,
+    userId: string,
+    dto: CreateSalesInvoiceDto,
+  ) {
+    let customerId = dto.customerId;
+    let subtotal = dto.subtotal ?? 0;
+    let taxAmount = dto.taxAmount ?? 0;
+
+    if (dto.salesOrderId) {
+      const order = await this.prisma.salesOrder.findFirst({
+        where: { id: dto.salesOrderId, organizationId },
+      });
+      if (!order) throw new NotFoundException('Sales order not found');
+      if (order.status === SalesOrderStatus.CANCELLED) {
+        throw new BadRequestException('Cannot invoice a cancelled sales order');
+      }
+      customerId = order.customerId;
+      if (dto.subtotal === undefined) subtotal = Number(order.subtotal);
+      if (dto.taxAmount === undefined) taxAmount = Number(order.taxAmount);
+    }
+
+    if (!customerId) {
+      throw new BadRequestException(
+        'Either salesOrderId or customerId must be provided',
+      );
+    }
+
+    await this.assertCustomerInOrg(organizationId, customerId);
+
+    const roundedSubtotal = roundMoney(subtotal);
+    const roundedTax = roundMoney(taxAmount);
+    const totalAmount = roundMoney(roundedSubtotal + roundedTax);
+
+    if (totalAmount <= 0) {
+      throw new BadRequestException('Invoice total amount must be positive');
+    }
+
+    const invoice = await this.prisma.salesInvoice.create({
+      data: {
+        organizationId,
+        invoiceNumber: generateDocumentNumber('INV'),
+        salesOrderId: dto.salesOrderId,
+        customerId,
+        status: dto.status ?? SalesInvoiceStatus.ISSUED,
+        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
+        subtotal: roundedSubtotal,
+        taxAmount: roundedTax,
+        totalAmount,
+        paidAmount: 0,
+        notes: dto.notes?.trim(),
+      },
+      include: {
+        customer: { select: { id: true, name: true } },
+        salesOrder: { select: { id: true, orderNumber: true } },
+      },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        organizationId,
+        userId,
+        action: 'SALES_INVOICE_CREATED',
+        entity: 'SalesInvoice',
+        entityId: invoice.id,
+        metadata: {
+          invoiceNumber: invoice.invoiceNumber,
+          totalAmount,
+        },
+      },
+    });
+
+    return invoice;
+  }
+
+  async recordPayment(
+    organizationId: string,
+    userId: string,
+    invoiceId: string,
+    dto: RecordCustomerPaymentDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.salesInvoice.findFirst({
+        where: { id: invoiceId, organizationId },
+      });
+      if (!invoice) throw new NotFoundException('Sales invoice not found');
+
+      if (
+        invoice.status === SalesInvoiceStatus.PAID ||
+        invoice.status === SalesInvoiceStatus.VOID
+      ) {
+        throw new BadRequestException(
+          `Cannot record payment for invoice in ${invoice.status} status`,
+        );
+      }
+
+      const amount = roundMoney(dto.amount);
+      const currentPaid = Number(invoice.paidAmount);
+      const total = Number(invoice.totalAmount);
+      const nextPaid = roundMoney(currentPaid + amount);
+
+      if (nextPaid > roundMoney(total + 0.001)) {
+        throw new BadRequestException(
+          `Payment exceeds remaining invoice balance (${roundMoney(total - currentPaid)})`,
+        );
+      }
+
+      const clampedPaid = Math.min(nextPaid, total);
+      const nextStatus =
+        clampedPaid >= total
+          ? SalesInvoiceStatus.PAID
+          : SalesInvoiceStatus.PARTIALLY_PAID;
+
+      const payment = await tx.customerPayment.create({
+        data: {
+          organizationId,
+          invoiceId: invoice.id,
+          customerId: invoice.customerId,
+          paymentNumber: generateDocumentNumber('PAY'),
+          amount,
+          method: dto.method ?? PaymentMethod.BANK_TRANSFER,
+          reference: dto.reference?.trim(),
+          notes: dto.notes?.trim(),
+          recordedById: userId,
+        },
+      });
+
+      const updatedInvoice = await tx.salesInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          paidAmount: clampedPaid,
+          status: nextStatus,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'CUSTOMER_PAYMENT_RECORDED',
+          entity: 'CustomerPayment',
+          entityId: payment.id,
+          metadata: {
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber,
+            amount,
+            nextStatus,
+          },
+        },
+      });
+
+      return { payment, invoice: updatedInvoice };
+    });
+  }
+
+  async findAllPayments(organizationId: string) {
+    return this.prisma.customerPayment.findMany({
+      where: { organizationId },
+      orderBy: { paidAt: 'desc' },
+      include: {
+        customer: { select: { id: true, name: true } },
+        invoice: { select: { id: true, invoiceNumber: true, status: true } },
+      },
+    });
+  }
+}
