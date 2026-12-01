@@ -84,7 +84,7 @@ describe('AuthService', () => {
     it('should login with valid tenant and credentials', async () => {
       prisma.user.findFirst.mockResolvedValue(activeUser);
 
-      vi.mocked(bcrypt.compare).mockResolvedValue(true);
+      vi.mocked(bcrypt.compare).mockImplementation(async () => true);
 
       prisma.user.update.mockResolvedValue(activeUser);
 
@@ -171,7 +171,7 @@ describe('AuthService', () => {
 
     it('should reject an incorrect password', async () => {
       prisma.user.findFirst.mockResolvedValue(activeUser);
-      vi.mocked(bcrypt.compare).mockResolvedValue(false);
+      vi.mocked(bcrypt.compare).mockImplementation(async () => false);
 
       await expect(
         authService.login(loginDto),
@@ -186,7 +186,7 @@ describe('AuthService', () => {
         status: 'SUSPENDED',
       });
 
-      vi.mocked(bcrypt.compare).mockResolvedValue(true);
+      vi.mocked(bcrypt.compare).mockImplementation(async () => true);
 
       await expect(
         authService.login(loginDto),
@@ -201,7 +201,7 @@ describe('AuthService', () => {
         isActive: false,
       });
 
-      vi.mocked(bcrypt.compare).mockResolvedValue(true);
+      vi.mocked(bcrypt.compare).mockImplementation(async () => true);
 
       await expect(
         authService.login(loginDto),

@@ -45,12 +45,13 @@ export async function createIntegrationTestApp(): Promise<IntegrationTestContext
 
 export async function loginViaHttp(
   app: INestApplication<App>,
+  organizationSlug: string,
   email: string,
   password: string,
 ): Promise<{ accessToken: string; refreshToken: string }> {
   const response = await request(app.getHttpServer())
     .post('/api/v1/auth/login')
-    .send({ email, password })
+    .send({ organizationSlug, email, password })
     .expect(201);
 
   return {
@@ -70,6 +71,7 @@ export async function createIsolatedTenantUser(
   },
 ): Promise<{
   organizationId: string;
+  organizationSlug: string;
   userId: string;
   roleId: string;
 }> {
@@ -79,7 +81,7 @@ export async function createIsolatedTenantUser(
   const org = await prisma.organization.create({
     data: {
       name: `Test Org ${uniqueSuffix}`,
-      slug: `${options.slugPrefix}-${uniqueSuffix}`,
+      slug: `${options.slugPrefix.toLowerCase()}-${uniqueSuffix}`,
       isActive: true,
     },
   });
@@ -135,6 +137,7 @@ export async function createIsolatedTenantUser(
 
   return {
     organizationId: org.id,
+    organizationSlug: org.slug,
     userId: user.id,
     roleId: role.id,
   };
