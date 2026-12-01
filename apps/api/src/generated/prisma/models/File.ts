@@ -266,6 +266,7 @@ export type FileWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"File"> | Date | string
   organization?: Prisma.XOR<Prisma.OrganizationScalarRelationFilter, Prisma.OrganizationWhereInput>
   uploadedBy?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
+  employeeDocuments?: Prisma.EmployeeDocumentListRelationFilter
 }
 
 export type FileOrderByWithRelationInput = {
@@ -282,6 +283,7 @@ export type FileOrderByWithRelationInput = {
   updatedAt?: Prisma.SortOrder
   organization?: Prisma.OrganizationOrderByWithRelationInput
   uploadedBy?: Prisma.UserOrderByWithRelationInput
+  employeeDocuments?: Prisma.EmployeeDocumentOrderByRelationAggregateInput
 }
 
 export type FileWhereUniqueInput = Prisma.AtLeast<{
@@ -301,6 +303,7 @@ export type FileWhereUniqueInput = Prisma.AtLeast<{
   updatedAt?: Prisma.DateTimeFilter<"File"> | Date | string
   organization?: Prisma.XOR<Prisma.OrganizationScalarRelationFilter, Prisma.OrganizationWhereInput>
   uploadedBy?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
+  employeeDocuments?: Prisma.EmployeeDocumentListRelationFilter
 }, "id">
 
 export type FileOrderByWithAggregationInput = {
@@ -351,6 +354,7 @@ export type FileCreateInput = {
   updatedAt?: Date | string
   organization: Prisma.OrganizationCreateNestedOneWithoutFilesInput
   uploadedBy?: Prisma.UserCreateNestedOneWithoutUploadedFilesInput
+  employeeDocuments?: Prisma.EmployeeDocumentCreateNestedManyWithoutFileInput
 }
 
 export type FileUncheckedCreateInput = {
@@ -365,6 +369,7 @@ export type FileUncheckedCreateInput = {
   isActive?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
+  employeeDocuments?: Prisma.EmployeeDocumentUncheckedCreateNestedManyWithoutFileInput
 }
 
 export type FileUpdateInput = {
@@ -379,6 +384,7 @@ export type FileUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutFilesNestedInput
   uploadedBy?: Prisma.UserUpdateOneWithoutUploadedFilesNestedInput
+  employeeDocuments?: Prisma.EmployeeDocumentUpdateManyWithoutFileNestedInput
 }
 
 export type FileUncheckedUpdateInput = {
@@ -393,6 +399,7 @@ export type FileUncheckedUpdateInput = {
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  employeeDocuments?: Prisma.EmployeeDocumentUncheckedUpdateManyWithoutFileNestedInput
 }
 
 export type FileCreateManyInput = {
@@ -495,6 +502,11 @@ export type FileSumOrderByAggregateInput = {
   size?: Prisma.SortOrder
 }
 
+export type FileNullableScalarRelationFilter = {
+  is?: Prisma.FileWhereInput | null
+  isNot?: Prisma.FileWhereInput | null
+}
+
 export type FileCreateNestedManyWithoutOrganizationInput = {
   create?: Prisma.XOR<Prisma.FileCreateWithoutOrganizationInput, Prisma.FileUncheckedCreateWithoutOrganizationInput> | Prisma.FileCreateWithoutOrganizationInput[] | Prisma.FileUncheckedCreateWithoutOrganizationInput[]
   connectOrCreate?: Prisma.FileCreateOrConnectWithoutOrganizationInput | Prisma.FileCreateOrConnectWithoutOrganizationInput[]
@@ -587,6 +599,22 @@ export type NullableBigIntFieldUpdateOperationsInput = {
   divide?: bigint | number
 }
 
+export type FileCreateNestedOneWithoutEmployeeDocumentsInput = {
+  create?: Prisma.XOR<Prisma.FileCreateWithoutEmployeeDocumentsInput, Prisma.FileUncheckedCreateWithoutEmployeeDocumentsInput>
+  connectOrCreate?: Prisma.FileCreateOrConnectWithoutEmployeeDocumentsInput
+  connect?: Prisma.FileWhereUniqueInput
+}
+
+export type FileUpdateOneWithoutEmployeeDocumentsNestedInput = {
+  create?: Prisma.XOR<Prisma.FileCreateWithoutEmployeeDocumentsInput, Prisma.FileUncheckedCreateWithoutEmployeeDocumentsInput>
+  connectOrCreate?: Prisma.FileCreateOrConnectWithoutEmployeeDocumentsInput
+  upsert?: Prisma.FileUpsertWithoutEmployeeDocumentsInput
+  disconnect?: Prisma.FileWhereInput | boolean
+  delete?: Prisma.FileWhereInput | boolean
+  connect?: Prisma.FileWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.FileUpdateToOneWithWhereWithoutEmployeeDocumentsInput, Prisma.FileUpdateWithoutEmployeeDocumentsInput>, Prisma.FileUncheckedUpdateWithoutEmployeeDocumentsInput>
+}
+
 export type FileCreateWithoutOrganizationInput = {
   id?: string
   name: string
@@ -598,6 +626,7 @@ export type FileCreateWithoutOrganizationInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   uploadedBy?: Prisma.UserCreateNestedOneWithoutUploadedFilesInput
+  employeeDocuments?: Prisma.EmployeeDocumentCreateNestedManyWithoutFileInput
 }
 
 export type FileUncheckedCreateWithoutOrganizationInput = {
@@ -611,6 +640,7 @@ export type FileUncheckedCreateWithoutOrganizationInput = {
   isActive?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
+  employeeDocuments?: Prisma.EmployeeDocumentUncheckedCreateNestedManyWithoutFileInput
 }
 
 export type FileCreateOrConnectWithoutOrganizationInput = {
@@ -667,6 +697,7 @@ export type FileCreateWithoutUploadedByInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   organization: Prisma.OrganizationCreateNestedOneWithoutFilesInput
+  employeeDocuments?: Prisma.EmployeeDocumentCreateNestedManyWithoutFileInput
 }
 
 export type FileUncheckedCreateWithoutUploadedByInput = {
@@ -680,6 +711,7 @@ export type FileUncheckedCreateWithoutUploadedByInput = {
   isActive?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
+  employeeDocuments?: Prisma.EmployeeDocumentUncheckedCreateNestedManyWithoutFileInput
 }
 
 export type FileCreateOrConnectWithoutUploadedByInput = {
@@ -708,6 +740,78 @@ export type FileUpdateManyWithWhereWithoutUploadedByInput = {
   data: Prisma.XOR<Prisma.FileUpdateManyMutationInput, Prisma.FileUncheckedUpdateManyWithoutUploadedByInput>
 }
 
+export type FileCreateWithoutEmployeeDocumentsInput = {
+  id?: string
+  name: string
+  storageKey: string
+  mimeType?: string | null
+  size?: bigint | number | null
+  url?: string | null
+  isActive?: boolean
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  organization: Prisma.OrganizationCreateNestedOneWithoutFilesInput
+  uploadedBy?: Prisma.UserCreateNestedOneWithoutUploadedFilesInput
+}
+
+export type FileUncheckedCreateWithoutEmployeeDocumentsInput = {
+  id?: string
+  organizationId: string
+  uploadedById?: string | null
+  name: string
+  storageKey: string
+  mimeType?: string | null
+  size?: bigint | number | null
+  url?: string | null
+  isActive?: boolean
+  createdAt?: Date | string
+  updatedAt?: Date | string
+}
+
+export type FileCreateOrConnectWithoutEmployeeDocumentsInput = {
+  where: Prisma.FileWhereUniqueInput
+  create: Prisma.XOR<Prisma.FileCreateWithoutEmployeeDocumentsInput, Prisma.FileUncheckedCreateWithoutEmployeeDocumentsInput>
+}
+
+export type FileUpsertWithoutEmployeeDocumentsInput = {
+  update: Prisma.XOR<Prisma.FileUpdateWithoutEmployeeDocumentsInput, Prisma.FileUncheckedUpdateWithoutEmployeeDocumentsInput>
+  create: Prisma.XOR<Prisma.FileCreateWithoutEmployeeDocumentsInput, Prisma.FileUncheckedCreateWithoutEmployeeDocumentsInput>
+  where?: Prisma.FileWhereInput
+}
+
+export type FileUpdateToOneWithWhereWithoutEmployeeDocumentsInput = {
+  where?: Prisma.FileWhereInput
+  data: Prisma.XOR<Prisma.FileUpdateWithoutEmployeeDocumentsInput, Prisma.FileUncheckedUpdateWithoutEmployeeDocumentsInput>
+}
+
+export type FileUpdateWithoutEmployeeDocumentsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  storageKey?: Prisma.StringFieldUpdateOperationsInput | string
+  mimeType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  size?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  url?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  organization?: Prisma.OrganizationUpdateOneRequiredWithoutFilesNestedInput
+  uploadedBy?: Prisma.UserUpdateOneWithoutUploadedFilesNestedInput
+}
+
+export type FileUncheckedUpdateWithoutEmployeeDocumentsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  uploadedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  storageKey?: Prisma.StringFieldUpdateOperationsInput | string
+  mimeType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  size?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  url?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+}
+
 export type FileCreateManyOrganizationInput = {
   id?: string
   uploadedById?: string | null
@@ -732,6 +836,7 @@ export type FileUpdateWithoutOrganizationInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   uploadedBy?: Prisma.UserUpdateOneWithoutUploadedFilesNestedInput
+  employeeDocuments?: Prisma.EmployeeDocumentUpdateManyWithoutFileNestedInput
 }
 
 export type FileUncheckedUpdateWithoutOrganizationInput = {
@@ -745,6 +850,7 @@ export type FileUncheckedUpdateWithoutOrganizationInput = {
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  employeeDocuments?: Prisma.EmployeeDocumentUncheckedUpdateManyWithoutFileNestedInput
 }
 
 export type FileUncheckedUpdateManyWithoutOrganizationInput = {
@@ -784,6 +890,7 @@ export type FileUpdateWithoutUploadedByInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutFilesNestedInput
+  employeeDocuments?: Prisma.EmployeeDocumentUpdateManyWithoutFileNestedInput
 }
 
 export type FileUncheckedUpdateWithoutUploadedByInput = {
@@ -797,6 +904,7 @@ export type FileUncheckedUpdateWithoutUploadedByInput = {
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  employeeDocuments?: Prisma.EmployeeDocumentUncheckedUpdateManyWithoutFileNestedInput
 }
 
 export type FileUncheckedUpdateManyWithoutUploadedByInput = {
@@ -813,6 +921,35 @@ export type FileUncheckedUpdateManyWithoutUploadedByInput = {
 }
 
 
+/**
+ * Count Type FileCountOutputType
+ */
+
+export type FileCountOutputType = {
+  employeeDocuments: number
+}
+
+export type FileCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  employeeDocuments?: boolean | FileCountOutputTypeCountEmployeeDocumentsArgs
+}
+
+/**
+ * FileCountOutputType without action
+ */
+export type FileCountOutputTypeDefaultArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the FileCountOutputType
+   */
+  select?: Prisma.FileCountOutputTypeSelect<ExtArgs> | null
+}
+
+/**
+ * FileCountOutputType without action
+ */
+export type FileCountOutputTypeCountEmployeeDocumentsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.EmployeeDocumentWhereInput
+}
+
 
 export type FileSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -828,6 +965,8 @@ export type FileSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   updatedAt?: boolean
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   uploadedBy?: boolean | Prisma.File$uploadedByArgs<ExtArgs>
+  employeeDocuments?: boolean | Prisma.File$employeeDocumentsArgs<ExtArgs>
+  _count?: boolean | Prisma.FileCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["file"]>
 
 export type FileSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -880,6 +1019,8 @@ export type FileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = run
 export type FileInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   uploadedBy?: boolean | Prisma.File$uploadedByArgs<ExtArgs>
+  employeeDocuments?: boolean | Prisma.File$employeeDocumentsArgs<ExtArgs>
+  _count?: boolean | Prisma.FileCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type FileIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
@@ -895,6 +1036,7 @@ export type $FilePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   objects: {
     organization: Prisma.$OrganizationPayload<ExtArgs>
     uploadedBy: Prisma.$UserPayload<ExtArgs> | null
+    employeeDocuments: Prisma.$EmployeeDocumentPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1304,6 +1446,7 @@ export interface Prisma__FileClient<T, Null = never, ExtArgs extends runtime.Typ
   readonly [Symbol.toStringTag]: "PrismaPromise"
   organization<T extends Prisma.OrganizationDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.OrganizationDefaultArgs<ExtArgs>>): Prisma.Prisma__OrganizationClient<runtime.Types.Result.GetResult<Prisma.$OrganizationPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   uploadedBy<T extends Prisma.File$uploadedByArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.File$uploadedByArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  employeeDocuments<T extends Prisma.File$employeeDocumentsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.File$employeeDocumentsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$EmployeeDocumentPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1761,6 +1904,30 @@ export type File$uploadedByArgs<ExtArgs extends runtime.Types.Extensions.Interna
    */
   include?: Prisma.UserInclude<ExtArgs> | null
   where?: Prisma.UserWhereInput
+}
+
+/**
+ * File.employeeDocuments
+ */
+export type File$employeeDocumentsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the EmployeeDocument
+   */
+  select?: Prisma.EmployeeDocumentSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the EmployeeDocument
+   */
+  omit?: Prisma.EmployeeDocumentOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.EmployeeDocumentInclude<ExtArgs> | null
+  where?: Prisma.EmployeeDocumentWhereInput
+  orderBy?: Prisma.EmployeeDocumentOrderByWithRelationInput | Prisma.EmployeeDocumentOrderByWithRelationInput[]
+  cursor?: Prisma.EmployeeDocumentWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.EmployeeDocumentScalarFieldEnum | Prisma.EmployeeDocumentScalarFieldEnum[]
 }
 
 /**

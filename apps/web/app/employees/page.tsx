@@ -1,0 +1,941 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  Users,
+  Briefcase,
+  CalendarCheck,
+  Clock,
+  FileText,
+  Plus,
+  Check,
+  X,
+  Trash2,
+} from "lucide-react";
+
+import { AppShell } from "@/components/layout/app-shell";
+import {
+  erpFetch,
+  loadShellSession,
+  type ShellSession,
+} from "@/lib/erp-client";
+
+interface RefItem {
+  id: string;
+  name?: string;
+  title?: string;
+  code: string;
+}
+
+interface Employee {
+  id: string;
+  employeeCode: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone?: string | null;
+  employmentType: string;
+  status: string;
+  branch?: RefItem | null;
+  department?: RefItem | null;
+  designation?: RefItem | null;
+}
+
+interface EmployeeDetail extends Employee {
+  address?: string | null;
+  emergencyContact?: string | null;
+  documents: {
+    id: string;
+    title: string;
+    documentType: string;
+    url?: string | null;
+    notes?: string | null;
+    createdAt: string;
+  }[];
+}
+
+interface Designation {
+  id: string;
+  title: string;
+  code: string;
+  description?: string | null;
+  isActive: boolean;
+  _count?: { employees: number };
+}
+
+interface AttendanceRecord {
+  id: string;
+  date: string;
+  checkIn?: string | null;
+  checkOut?: string | null;
+  status: string;
+  notes?: string | null;
+  employee: {
+    id: string;
+    employeeCode: string;
+    firstName: string;
+    lastName: string;
+  };
+}
+
+interface LeaveRecord {
+  id: string;
+  leaveType: string;
+  startDate: string;
+  endDate: string;
+  reason: string;
+  status: string;
+  reviewNotes?: string | null;
+  employee: {
+    id: string;
+    employeeCode: string;
+    firstName: string;
+    lastName: string;
+  };
+  approvedBy?: { firstName: string; lastName: string } | null;
+}
+
+type TabKey = "employees" | "designations" | "attendance" | "leaves";
+
+export default function EmployeesPage() {
+  const [session, setSession] = useState<ShellSession>({});
+  const [tab, setTab] = useState<TabKey>("employees");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [designations, setDesignations] = useState<Designation[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [leaves, setLeaves] = useState<LeaveRecord[]>([]);
+  const [branches, setBranches] = useState<RefItem[]>([]);
+  const [departments, setDepartments] = useState<RefItem[]>([]);
+  const [selectedEmployee, setSelectedEmployee] =
+    useState<EmployeeDetail | null>(null);
+
+  // Forms
+  const [empForm, setEmpForm] = useState({
+    employeeCode: "",
+    firstName: "",
+    lastName: "",
+    email: "",
+    phone: "",
+    branchId: "",
+    departmentId: "",
+    designationId: "",
+    employmentType: "FULL_TIME",
+  });
+  const [desigForm, setDesigForm] = useState({
+    title: "",
+    code: "",
+    description: "",
+  });
+  const [attForm, setAttForm] = useState({
+    employeeId: "",
+    date: new Date().toISOString().slice(0, 10),
+    status: "PRESENT",
+    notes: "",
+  });
+  const [leaveForm, setLeaveForm] = useState({
+    employeeId: "",
+    leaveType: "ANNUAL",
+    startDate: new Date().toISOString().slice(0, 10),
+    endDate: new Date().toISOString().slice(0, 10),
+    reason: "",
+  });
+  const [docForm, setDocForm] = useState({
+    title: "",
+    documentType: "ID_PROOF",
+    url: "",
+  });
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [shell, meta, empList, desigList, attList, leaveList] =
+        await Promise.all([
+          loadShellSession(),
+          erpFetch<{
+            branches: RefItem[];
+            departments: RefItem[];
+            designations: RefItem[];
+          }>("hr/metadata"),
+          erpFetch<Employee[]>("hr/employees"),
+          erpFetch<Designation[]>("hr/designations"),
+          erpFetch<AttendanceRecord[]>("hr/attendance"),
+          erpFetch<LeaveRecord[]>("hr/leaves"),
+        ]);
+      setSession(shell);
+      setBranches(meta.branches);
+      setDepartments(meta.departments);
+      setEmployees(empList);
+      setDesignations(desigList);
+      setAttendance(attList);
+      setLeaves(leaveList);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load HR data");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  async function openProfile(id: string) {
+    try {
+      const detail = await erpFetch<EmployeeDetail>(`hr/employees/${id}`);
+      setSelectedEmployee(detail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load profile");
+    }
+  }
+
+  async function handleCreateEmployee(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await erpFetch("hr/employees", {
+        method: "POST",
+        body: JSON.stringify({
+          ...empForm,
+          branchId: empForm.branchId || undefined,
+          departmentId: empForm.departmentId || undefined,
+          designationId: empForm.designationId || undefined,
+          phone: empForm.phone || undefined,
+        }),
+      });
+      setEmpForm({
+        employeeCode: "",
+        firstName: "",
+        lastName: "",
+        email: "",
+        phone: "",
+        branchId: "",
+        departmentId: "",
+        designationId: "",
+        employmentType: "FULL_TIME",
+      });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create employee");
+    }
+  }
+
+  async function handleCreateDesignation(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await erpFetch("hr/designations", {
+        method: "POST",
+        body: JSON.stringify(desigForm),
+      });
+      setDesigForm({ title: "", code: "", description: "" });
+      await loadAll();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to create designation",
+      );
+    }
+  }
+
+  async function handleRecordAttendance(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await erpFetch("hr/attendance", {
+        method: "POST",
+        body: JSON.stringify(attForm),
+      });
+      setAttForm((prev) => ({ ...prev, notes: "" }));
+      await loadAll();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to record attendance",
+      );
+    }
+  }
+
+  async function handleCreateLeave(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await erpFetch("hr/leaves", {
+        method: "POST",
+        body: JSON.stringify(leaveForm),
+      });
+      setLeaveForm((prev) => ({ ...prev, reason: "" }));
+      await loadAll();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to submit leave request",
+      );
+    }
+  }
+
+  async function handleLeaveDecision(id: string, action: "approve" | "reject") {
+    setError(null);
+    try {
+      await erpFetch(`hr/leaves/${id}/${action}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          reviewNotes:
+            action === "approve" ? "Approved from HR console" : "Declined",
+        }),
+      });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update leave");
+    }
+  }
+
+  async function handleAddDocument(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedEmployee) return;
+    try {
+      await erpFetch(`hr/employees/${selectedEmployee.id}/documents`, {
+        method: "POST",
+        body: JSON.stringify({
+          title: docForm.title,
+          documentType: docForm.documentType,
+          url: docForm.url || undefined,
+        }),
+      });
+      setDocForm({ title: "", documentType: "ID_PROOF", url: "" });
+      await openProfile(selectedEmployee.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add document");
+    }
+  }
+
+  async function handleDeleteDocument(docId: string) {
+    if (!selectedEmployee) return;
+    try {
+      await erpFetch(
+        `hr/employees/${selectedEmployee.id}/documents/${docId}`,
+        { method: "DELETE" },
+      );
+      await openProfile(selectedEmployee.id);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to delete document",
+      );
+    }
+  }
+
+  return (
+    <AppShell
+      currentUser={session.currentUser}
+      organizationName={session.organizationName}
+      unreadNotifications={session.unreadNotifications}
+    >
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Human Resources
+            </h1>
+            <p className="text-sm opacity-70">
+              Manage employees, designations, attendance, leave approvals, and
+              documents.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ["employees", "Employees", Users],
+                ["designations", "Designations", Briefcase],
+                ["attendance", "Attendance", Clock],
+                ["leaves", "Leave Requests", CalendarCheck],
+              ] as const
+            ).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition ${
+                  tab === key
+                    ? "bg-foreground text-background border-transparent"
+                    : "border-black/10 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5"
+                }`}
+              >
+                <Icon size={16} />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {error && (
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
+            {error}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="panel p-8 text-center text-sm opacity-70">
+            Loading HR workspace...
+          </div>
+        ) : (
+          <>
+            {tab === "employees" && (
+              <div className="grid gap-6 lg:grid-cols-3">
+                <div className="panel p-5 lg:col-span-2 overflow-x-auto">
+                  <h2 className="mb-4 text-base font-semibold">
+                    Employee Directory ({employees.length})
+                  </h2>
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-black/10 dark:border-white/10 text-xs uppercase opacity-60">
+                      <tr>
+                        <th className="py-2 pr-3">Code</th>
+                        <th className="py-2 pr-3">Name</th>
+                        <th className="py-2 pr-3">Department</th>
+                        <th className="py-2 pr-3">Designation</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2 text-right">Profile</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-black/5 dark:divide-white/5">
+                      {employees.map((emp) => (
+                        <tr key={emp.id}>
+                          <td className="py-2.5 pr-3 font-mono text-xs">
+                            {emp.employeeCode}
+                          </td>
+                          <td className="py-2.5 pr-3 font-medium">
+                            {emp.firstName} {emp.lastName}
+                            <div className="text-xs opacity-60">{emp.email}</div>
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {emp.department?.name ?? "—"}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {emp.designation?.title ?? "—"}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                              {emp.status}
+                            </span>
+                          </td>
+                          <td className="py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => void openProfile(emp.id)}
+                              className="rounded-md border border-black/10 dark:border-white/15 px-2.5 py-1 text-xs hover:bg-black/5 dark:hover:bg-white/5"
+                            >
+                              View
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <form onSubmit={handleCreateEmployee} className="panel p-5 space-y-3">
+                  <h2 className="flex items-center gap-2 text-base font-semibold">
+                    <Plus size={16} /> Add Employee
+                  </h2>
+                  <input
+                    required
+                    placeholder="Employee Code (e.g. EMP-004)"
+                    value={empForm.employeeCode}
+                    onChange={(e) =>
+                      setEmpForm({ ...empForm, employeeCode: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      required
+                      placeholder="First name"
+                      value={empForm.firstName}
+                      onChange={(e) =>
+                        setEmpForm({ ...empForm, firstName: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <input
+                      required
+                      placeholder="Last name"
+                      value={empForm.lastName}
+                      onChange={(e) =>
+                        setEmpForm({ ...empForm, lastName: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <input
+                    required
+                    type="email"
+                    placeholder="Work email"
+                    value={empForm.email}
+                    onChange={(e) =>
+                      setEmpForm({ ...empForm, email: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                  />
+                  <select
+                    value={empForm.branchId}
+                    onChange={(e) =>
+                      setEmpForm({ ...empForm, branchId: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="">Select Branch</option>
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={empForm.departmentId}
+                    onChange={(e) =>
+                      setEmpForm({ ...empForm, departmentId: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="">Select Department</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={empForm.designationId}
+                    onChange={(e) =>
+                      setEmpForm({ ...empForm, designationId: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="">Select Designation</option>
+                    {designations.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.title}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
+                  >
+                    Create Employee
+                  </button>
+                </form>
+
+                {selectedEmployee && (
+                  <div className="panel p-5 lg:col-span-3 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-lg font-semibold">
+                          {selectedEmployee.firstName}{" "}
+                          {selectedEmployee.lastName} (
+                          {selectedEmployee.employeeCode})
+                        </h3>
+                        <p className="text-xs opacity-70">
+                          {selectedEmployee.email} ·{" "}
+                          {selectedEmployee.designation?.title ?? "No title"} ·{" "}
+                          {selectedEmployee.department?.name ?? "No department"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEmployee(null)}
+                        className="rounded-md border border-black/10 dark:border-white/15 px-2.5 py-1 text-xs"
+                      >
+                        Close
+                      </button>
+                    </div>
+
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <div>
+                        <h4 className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+                          <FileText size={15} /> Employee Documents (
+                          {selectedEmployee.documents.length})
+                        </h4>
+                        <ul className="space-y-2 text-sm">
+                          {selectedEmployee.documents.length === 0 ? (
+                            <li className="opacity-60">No documents added.</li>
+                          ) : (
+                            selectedEmployee.documents.map((doc) => (
+                              <li
+                                key={doc.id}
+                                className="flex items-center justify-between rounded-lg border border-black/10 dark:border-white/10 px-3 py-2"
+                              >
+                                <div>
+                                  <div className="font-medium">{doc.title}</div>
+                                  <div className="text-xs opacity-60">
+                                    {doc.documentType}
+                                    {doc.url ? ` · ${doc.url}` : ""}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteDocument(doc.id)}
+                                  className="text-red-500 hover:opacity-80"
+                                  aria-label="Delete document"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </li>
+                            ))
+                          )}
+                        </ul>
+                      </div>
+
+                      <form onSubmit={handleAddDocument} className="space-y-2">
+                        <h4 className="text-sm font-medium">Add Document</h4>
+                        <input
+                          required
+                          placeholder="Document title (e.g. Offer Letter)"
+                          value={docForm.title}
+                          onChange={(e) =>
+                            setDocForm({ ...docForm, title: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                        />
+                        <input
+                          required
+                          placeholder="Type (e.g. CONTRACT, ID_PROOF)"
+                          value={docForm.documentType}
+                          onChange={(e) =>
+                            setDocForm({
+                              ...docForm,
+                              documentType: e.target.value,
+                            })
+                          }
+                          className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                        />
+                        <input
+                          placeholder="Document URL (optional)"
+                          value={docForm.url}
+                          onChange={(e) =>
+                            setDocForm({ ...docForm, url: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                        />
+                        <button
+                          type="submit"
+                          className="rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background"
+                        >
+                          Save Document
+                        </button>
+                      </form>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === "designations" && (
+              <div className="grid gap-6 lg:grid-cols-3">
+                <div className="panel p-5 lg:col-span-2">
+                  <h2 className="mb-4 text-base font-semibold">
+                    Designations ({designations.length})
+                  </h2>
+                  <div className="space-y-2">
+                    {designations.map((d) => (
+                      <div
+                        key={d.id}
+                        className="flex items-center justify-between rounded-lg border border-black/10 dark:border-white/10 px-4 py-3 text-sm"
+                      >
+                        <div>
+                          <div className="font-medium">
+                            {d.title}{" "}
+                            <span className="ml-1 font-mono text-xs opacity-60">
+                              ({d.code})
+                            </span>
+                          </div>
+                          {d.description && (
+                            <div className="text-xs opacity-60">
+                              {d.description}
+                            </div>
+                          )}
+                        </div>
+                        <span className="text-xs opacity-70">
+                          {d._count?.employees ?? 0} employees
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <form
+                  onSubmit={handleCreateDesignation}
+                  className="panel p-5 space-y-3"
+                >
+                  <h2 className="text-base font-semibold">Add Designation</h2>
+                  <input
+                    required
+                    placeholder="Title (e.g. Product Manager)"
+                    value={desigForm.title}
+                    onChange={(e) =>
+                      setDesigForm({ ...desigForm, title: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                  />
+                  <input
+                    required
+                    placeholder="Code (e.g. PM-01)"
+                    value={desigForm.code}
+                    onChange={(e) =>
+                      setDesigForm({ ...desigForm, code: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                  />
+                  <textarea
+                    placeholder="Description"
+                    value={desigForm.description}
+                    onChange={(e) =>
+                      setDesigForm({
+                        ...desigForm,
+                        description: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
+                  >
+                    Create Designation
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {tab === "attendance" && (
+              <div className="grid gap-6 lg:grid-cols-3">
+                <div className="panel p-5 lg:col-span-2 overflow-x-auto">
+                  <h2 className="mb-4 text-base font-semibold">
+                    Attendance Log ({attendance.length})
+                  </h2>
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-black/10 dark:border-white/10 text-xs uppercase opacity-60">
+                      <tr>
+                        <th className="py-2 pr-3">Date</th>
+                        <th className="py-2 pr-3">Employee</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2">Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-black/5 dark:divide-white/5">
+                      {attendance.map((a) => (
+                        <tr key={a.id}>
+                          <td className="py-2.5 pr-3 font-mono text-xs">
+                            {a.date.slice(0, 10)}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {a.employee.firstName} {a.employee.lastName}
+                          </td>
+                          <td className="py-2.5 pr-3 font-medium">{a.status}</td>
+                          <td className="py-2.5 opacity-70">{a.notes ?? "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <form
+                  onSubmit={handleRecordAttendance}
+                  className="panel p-5 space-y-3"
+                >
+                  <h2 className="text-base font-semibold">Record Attendance</h2>
+                  <select
+                    required
+                    value={attForm.employeeId}
+                    onChange={(e) =>
+                      setAttForm({ ...attForm, employeeId: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="">Select Employee</option>
+                    {employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.firstName} {emp.lastName} ({emp.employeeCode})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    required
+                    type="date"
+                    value={attForm.date}
+                    onChange={(e) =>
+                      setAttForm({ ...attForm, date: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                  />
+                  <select
+                    value={attForm.status}
+                    onChange={(e) =>
+                      setAttForm({ ...attForm, status: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="PRESENT">PRESENT</option>
+                    <option value="HALF_DAY">HALF_DAY</option>
+                    <option value="ABSENT">ABSENT</option>
+                    <option value="ON_LEAVE">ON_LEAVE</option>
+                  </select>
+                  <input
+                    placeholder="Notes (optional)"
+                    value={attForm.notes}
+                    onChange={(e) =>
+                      setAttForm({ ...attForm, notes: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
+                  >
+                    Save Attendance
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {tab === "leaves" && (
+              <div className="grid gap-6 lg:grid-cols-3">
+                <div className="panel p-5 lg:col-span-2 space-y-3">
+                  <h2 className="text-base font-semibold">
+                    Leave Requests & Approvals ({leaves.length})
+                  </h2>
+                  {leaves.map((lv) => (
+                    <div
+                      key={lv.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
+                    >
+                      <div>
+                        <div className="font-medium">
+                          {lv.employee.firstName} {lv.employee.lastName} ·{" "}
+                          <span className="text-xs opacity-70">
+                            {lv.leaveType}
+                          </span>
+                        </div>
+                        <div className="text-xs opacity-70">
+                          {lv.startDate.slice(0, 10)} →{" "}
+                          {lv.endDate.slice(0, 10)} · {lv.reason}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                            lv.status === "APPROVED"
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : lv.status === "REJECTED"
+                                ? "bg-red-500/15 text-red-600 dark:text-red-400"
+                                : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                          }`}
+                        >
+                          {lv.status}
+                        </span>
+                        {lv.status === "PENDING" && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleLeaveDecision(lv.id, "approve")
+                              }
+                              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white"
+                            >
+                              <Check size={13} /> Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleLeaveDecision(lv.id, "reject")
+                              }
+                              className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white"
+                            >
+                              <X size={13} /> Reject
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <form
+                  onSubmit={handleCreateLeave}
+                  className="panel p-5 space-y-3"
+                >
+                  <h2 className="text-base font-semibold">
+                    Submit Leave Request
+                  </h2>
+                  <select
+                    required
+                    value={leaveForm.employeeId}
+                    onChange={(e) =>
+                      setLeaveForm({ ...leaveForm, employeeId: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="">Select Employee</option>
+                    {employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.firstName} {emp.lastName}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={leaveForm.leaveType}
+                    onChange={(e) =>
+                      setLeaveForm({ ...leaveForm, leaveType: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="ANNUAL">ANNUAL</option>
+                    <option value="SICK">SICK</option>
+                    <option value="CASUAL">CASUAL</option>
+                    <option value="UNPAID">UNPAID</option>
+                  </select>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      required
+                      type="date"
+                      value={leaveForm.startDate}
+                      onChange={(e) =>
+                        setLeaveForm({
+                          ...leaveForm,
+                          startDate: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <input
+                      required
+                      type="date"
+                      value={leaveForm.endDate}
+                      onChange={(e) =>
+                        setLeaveForm({ ...leaveForm, endDate: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <textarea
+                    required
+                    placeholder="Reason for leave"
+                    value={leaveForm.reason}
+                    onChange={(e) =>
+                      setLeaveForm({ ...leaveForm, reason: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
+                  >
+                    Submit Leave
+                  </button>
+                </form>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </AppShell>
+  );
+}
