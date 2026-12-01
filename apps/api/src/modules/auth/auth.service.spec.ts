@@ -12,6 +12,9 @@ describe('AuthService', () => {
   let authService: AuthService;
 
   const prisma = {
+    organization: {
+      findUnique: vi.fn(),
+    },
     user: {
       findFirst: vi.fn(),
       update: vi.fn(),
@@ -28,6 +31,11 @@ describe('AuthService', () => {
     signAsync: vi.fn(),
   };
 
+  const activeOrganization = {
+    id: 'org-1',
+    isActive: true,
+  };
+
   const activeUser = {
     id: 'user-1',
     organizationId: 'org-1',
@@ -39,8 +47,32 @@ describe('AuthService', () => {
     isActive: true,
   };
 
+  const loginDto = {
+    organizationSlug: 'demo-organization',
+    email: 'admin@unified-cs.local',
+    password: 'Admin@12345',
+  };
+
+  const activeSession = {
+    id: 'session-old',
+    userId: activeUser.id,
+    refreshTokenHash: 'old-hash',
+    revokedAt: null,
+    expiresAt: new Date(Date.now() + 60_000),
+    user: {
+      ...activeUser,
+      organization: {
+        isActive: true,
+      },
+    },
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
+
+    prisma.organization.findUnique.mockResolvedValue(
+      activeOrganization,
+    );
 
     authService = new AuthService(
       prisma as never,
@@ -49,13 +81,10 @@ describe('AuthService', () => {
   });
 
   describe('login', () => {
-    it('should login with valid credentials', async () => {
+    it('should login with valid tenant and credentials', async () => {
       prisma.user.findFirst.mockResolvedValue(activeUser);
 
-    //   vi.mocked(bcrypt.compare).mockResolvedValue(true);
-    vi.mocked(bcrypt.compare).mockImplementation(
-        async () => true,
-    );
+      vi.mocked(bcrypt.compare).mockResolvedValue(true);
 
       prisma.user.update.mockResolvedValue(activeUser);
 
@@ -63,14 +92,9 @@ describe('AuthService', () => {
         id: 'session-1',
       });
 
-      jwtService.signAsync.mockResolvedValue(
-        'access-token',
-      );
+      jwtService.signAsync.mockResolvedValue('access-token');
 
-      const result = await authService.login({
-        email: 'admin@unified-cs.local',
-        password: 'Admin@12345',
-      });
+      const result = await authService.login(loginDto);
 
       expect(result.accessToken).toBe('access-token');
       expect(result.refreshToken).toBeDefined();
@@ -84,6 +108,23 @@ describe('AuthService', () => {
         status: activeUser.status,
       });
 
+      expect(prisma.organization.findUnique).toHaveBeenCalledWith({
+        where: {
+          slug: 'demo-organization',
+        },
+        select: {
+          id: true,
+          isActive: true,
+        },
+      });
+
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: {
+          organizationId: 'org-1',
+          email: 'admin@unified-cs.local',
+        },
+      });
+
       expect(bcrypt.compare).toHaveBeenCalledWith(
         'Admin@12345',
         'hashed-password',
@@ -93,14 +134,36 @@ describe('AuthService', () => {
       expect(prisma.user.update).toHaveBeenCalled();
     });
 
-    it('should reject an unknown user', async () => {
+    it('should reject an unknown organization', async () => {
+      prisma.organization.findUnique.mockResolvedValue(null);
+
+      await expect(
+        authService.login(loginDto),
+      ).rejects.toThrow('Invalid organization or credentials');
+
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
+      expect(bcrypt.compare).not.toHaveBeenCalled();
+    });
+
+    it('should reject an inactive organization', async () => {
+      prisma.organization.findUnique.mockResolvedValue({
+        ...activeOrganization,
+        isActive: false,
+      });
+
+      await expect(
+        authService.login(loginDto),
+      ).rejects.toThrow('Invalid organization or credentials');
+
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it('should reject an unknown user inside the organization', async () => {
       prisma.user.findFirst.mockResolvedValue(null);
 
       await expect(
-        authService.login({
-          email: 'unknown@example.com',
-          password: 'Password123',
-        }),
+        authService.login(loginDto),
       ).rejects.toThrow('Invalid email or password');
 
       expect(bcrypt.compare).not.toHaveBeenCalled();
@@ -108,16 +171,10 @@ describe('AuthService', () => {
 
     it('should reject an incorrect password', async () => {
       prisma.user.findFirst.mockResolvedValue(activeUser);
-
-      vi.mocked(bcrypt.compare).mockImplementation(
-        async () => false,
-    );
+      vi.mocked(bcrypt.compare).mockResolvedValue(false);
 
       await expect(
-        authService.login({
-          email: activeUser.email,
-          password: 'wrong-password',
-        }),
+        authService.login(loginDto),
       ).rejects.toThrow('Invalid email or password');
 
       expect(prisma.session.create).not.toHaveBeenCalled();
@@ -126,36 +183,60 @@ describe('AuthService', () => {
     it('should reject an inactive user', async () => {
       prisma.user.findFirst.mockResolvedValue({
         ...activeUser,
-        isActive: true,
         status: 'SUSPENDED',
       });
 
-    //   vi.mocked(bcrypt.compare).mockResolvedValue(true);
-    vi.mocked(bcrypt.compare).mockImplementation(
-        async () => true,
-    );
+      vi.mocked(bcrypt.compare).mockResolvedValue(true);
 
       await expect(
-        authService.login({
-          email: activeUser.email,
-          password: 'Admin@12345',
-        }),
+        authService.login(loginDto),
       ).rejects.toThrow('User account is not active');
 
       expect(prisma.session.create).not.toHaveBeenCalled();
     });
+
+    it('should reject a user whose isActive flag is false', async () => {
+      prisma.user.findFirst.mockResolvedValue({
+        ...activeUser,
+        isActive: false,
+      });
+
+      vi.mocked(bcrypt.compare).mockResolvedValue(true);
+
+      await expect(
+        authService.login(loginDto),
+      ).rejects.toThrow('User account is not active');
+
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it('should scope the user lookup to the selected organization', async () => {
+      prisma.organization.findUnique.mockResolvedValue({
+        id: 'org-2',
+        isActive: true,
+      });
+
+      prisma.user.findFirst.mockResolvedValue(null);
+
+      await expect(
+        authService.login({
+          ...loginDto,
+          organizationSlug: 'another-organization',
+        }),
+      ).rejects.toThrow('Invalid email or password');
+
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: {
+          organizationId: 'org-2',
+          email: loginDto.email,
+        },
+      });
+    });
   });
 
   describe('refresh', () => {
-    it('should rotate a valid refresh token', async () => {
-      prisma.session.findFirst.mockResolvedValue({
-        id: 'session-old',
-        userId: activeUser.id,
-        refreshTokenHash: 'old-hash',
-        revokedAt: null,
-        expiresAt: new Date(Date.now() + 60_000),
-        user: activeUser,
-      });
+    beforeEach(() => {
+      prisma.session.findFirst.mockResolvedValue(activeSession);
 
       prisma.session.updateMany.mockResolvedValue({
         count: 1,
@@ -169,19 +250,32 @@ describe('AuthService', () => {
         async (callback) => callback(prisma),
       );
 
-      jwtService.signAsync.mockResolvedValue(
-        'new-access-token',
-      );
+      jwtService.signAsync.mockResolvedValue('new-access-token');
+    });
 
+    it('should rotate a valid refresh token for an active organization', async () => {
       const result = await authService.refresh({
         refreshToken: 'a'.repeat(128),
       });
 
-      expect(result.accessToken).toBe(
-        'new-access-token',
-      );
-
+      expect(result.accessToken).toBe('new-access-token');
       expect(result.refreshToken).toBeDefined();
+
+      expect(prisma.session.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include: {
+            user: {
+              include: {
+                organization: {
+                  select: {
+                    isActive: true,
+                  },
+                },
+              },
+            },
+          },
+        }),
+      );
 
       expect(prisma.session.updateMany).toHaveBeenCalled();
       expect(prisma.session.create).toHaveBeenCalled();
@@ -194,52 +288,88 @@ describe('AuthService', () => {
         authService.refresh({
           refreshToken: 'a'.repeat(128),
         }),
-      ).rejects.toThrow(
-        'Invalid or expired refresh token',
-      );
+      ).rejects.toThrow('Invalid or expired refresh token');
     });
 
-    it('should reject a revoked refresh token', async () => {
+    it('should reject a revoked or expired refresh token', async () => {
       prisma.session.findFirst.mockResolvedValue(null);
 
       await expect(
         authService.refresh({
           refreshToken: 'a'.repeat(128),
         }),
-      ).rejects.toThrow(
-        'Invalid or expired refresh token',
-      );
+      ).rejects.toThrow('Invalid or expired refresh token');
     });
 
-    it('should reject refresh when the session was already rotated', async () => {
+    it('should reject refresh for an inactive user', async () => {
       prisma.session.findFirst.mockResolvedValue({
-        id: 'session-old',
-        userId: activeUser.id,
-        refreshTokenHash: 'old-hash',
-        revokedAt: null,
-        expiresAt: new Date(Date.now() + 60_000),
-        user: activeUser,
+        ...activeSession,
+        user: {
+          ...activeSession.user,
+          isActive: false,
+        },
       });
-
-      prisma.session.updateMany.mockResolvedValue({
-        count: 0,
-      });
-
-      prisma.$transaction.mockImplementation(
-        async (callback) => callback(prisma),
-      );
-
-      jwtService.signAsync.mockResolvedValue(
-        'new-access-token',
-      );
 
       await expect(
         authService.refresh({
           refreshToken: 'a'.repeat(128),
         }),
-      ).rejects.toThrow(
-        'Refresh token has already been used',
-      );
+      ).rejects.toThrow('User or organization is inactive');
+
+      expect(prisma.session.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('should reject refresh for a suspended user', async () => {
+      prisma.session.findFirst.mockResolvedValue({
+        ...activeSession,
+        user: {
+          ...activeSession.user,
+          status: 'SUSPENDED',
+        },
+      });
+
+      await expect(
+        authService.refresh({
+          refreshToken: 'a'.repeat(128),
+        }),
+      ).rejects.toThrow('User or organization is inactive');
+
+      expect(prisma.session.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('should reject refresh for an inactive organization', async () => {
+      prisma.session.findFirst.mockResolvedValue({
+        ...activeSession,
+        user: {
+          ...activeSession.user,
+          organization: {
+            isActive: false,
+          },
+        },
+      });
+
+      await expect(
+        authService.refresh({
+          refreshToken: 'a'.repeat(128),
+        }),
+      ).rejects.toThrow('User or organization is inactive');
+
+      expect(prisma.session.updateMany).not.toHaveBeenCalled();
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it('should reject refresh when the session was already rotated', async () => {
+      prisma.session.updateMany.mockResolvedValue({
+        count: 0,
+      });
+
+      await expect(
+        authService.refresh({
+          refreshToken: 'a'.repeat(128),
+        }),
+      ).rejects.toThrow('Refresh token has already been used');
+
+      expect(prisma.session.create).not.toHaveBeenCalled();
     });
   });
 
@@ -257,9 +387,7 @@ describe('AuthService', () => {
         message: 'Logout successful',
       });
 
-      expect(
-        prisma.session.updateMany,
-      ).toHaveBeenCalledWith(
+      expect(prisma.session.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
             revokedAt: null,
@@ -280,9 +408,7 @@ describe('AuthService', () => {
         authService.logout({
           refreshToken: 'a'.repeat(128),
         }),
-      ).rejects.toThrow(
-        'Invalid or already revoked refresh token',
-      );
+      ).rejects.toThrow('Invalid or already revoked refresh token');
     });
   });
 });

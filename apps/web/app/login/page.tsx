@@ -11,11 +11,13 @@ import {
   Mail,
   ArrowRight,
   LoaderCircle,
+  Building2,
 } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
 
+  const [organizationSlug, setOrganizationSlug] = useState("demo-organization");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -34,7 +36,11 @@ export default function LoginPage() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({
+          organizationSlug: organizationSlug.trim().toLowerCase(),
+          email: email.trim(),
+          password,
+        }),
       });
 
       const data = await response.json();
@@ -93,10 +99,29 @@ export default function LoginPage() {
 
           <div className="login-heading">
             <h2>Welcome back</h2>
-            <p>Enter your credentials to access your workspace.</p>
+            <p>Enter your workspace and credentials to continue.</p>
           </div>
 
           <form className="login-form" onSubmit={handleSubmit}>
+            <div className="login-field">
+              <label htmlFor="organizationSlug">Organization</label>
+              <div className="login-input-wrap">
+                <Building2 size={17} />
+                <input
+                  id="organizationSlug"
+                  type="text"
+                  autoComplete="organization"
+                  placeholder="e.g. demo-organization"
+                  value={organizationSlug}
+                  onChange={(event) => setOrganizationSlug(event.target.value)}
+                  required
+                  disabled={loading}
+                  pattern="[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*"
+                  title="Use lowercase letters, numbers, and hyphens."
+                />
+              </div>
+            </div>
+
             <div className="login-field">
               <label htmlFor="email">Email address</label>
               <div className="login-input-wrap">
