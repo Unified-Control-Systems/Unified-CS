@@ -67,6 +67,7 @@ export default function LoginPage() {
             <div className="login-brand-mark">
               <Boxes size={25} />
             </div>
+
             <div>
               <div className="login-brand-name">Unified-CS</div>
               <div className="login-brand-caption">Enterprise Suite</div>
@@ -75,7 +76,13 @@ export default function LoginPage() {
 
           <div className="login-brand-message">
             <span className="login-eyebrow">UNIFIED CONTROL SYSTEM</span>
-            <h1>One workspace.<br />Complete control.</h1>
+
+            <h1>
+              One workspace.
+              <br />
+              Complete control.
+            </h1>
+
             <p>
               Bring your people, operations, and business processes together
               in one connected enterprise platform.
@@ -94,6 +101,7 @@ export default function LoginPage() {
             <div className="login-brand-mark">
               <Boxes size={23} />
             </div>
+
             <span>Unified-CS</span>
           </div>
 
@@ -103,29 +111,37 @@ export default function LoginPage() {
           </div>
 
           <form className="login-form" onSubmit={handleSubmit}>
+            {/* Organization */}
             <div className="login-field">
               <label htmlFor="organizationSlug">Organization</label>
+
               <div className="login-input-wrap">
                 <Building2 size={17} />
+
                 <input
                   id="organizationSlug"
                   type="text"
                   autoComplete="organization"
                   placeholder="e.g. demo-organization"
                   value={organizationSlug}
-                  onChange={(event) => setOrganizationSlug(event.target.value)}
+                  onChange={(event) =>
+                    setOrganizationSlug(event.target.value)
+                  }
                   required
                   disabled={loading}
                   pattern="[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*"
-                  title="Use lowercase letters, numbers, and hyphens."
+                  title="Use letters, numbers, and hyphens."
                 />
               </div>
             </div>
 
+            {/* Email */}
             <div className="login-field">
               <label htmlFor="email">Email address</label>
+
               <div className="login-input-wrap">
                 <Mail size={17} />
+
                 <input
                   id="email"
                   type="email"
@@ -139,6 +155,7 @@ export default function LoginPage() {
               </div>
             </div>
 
+            {/* Password */}
             <div className="login-field">
               <div className="login-label-row">
                 <label htmlFor="password">Password</label>
@@ -146,6 +163,7 @@ export default function LoginPage() {
 
               <div className="login-input-wrap">
                 <LockKeyhole size={17} />
+
                 <input
                   id="password"
                   type={showPassword ? "text" : "password"}
@@ -155,6 +173,8 @@ export default function LoginPage() {
                   onChange={(event) => setPassword(event.target.value)}
                   required
                   disabled={loading}
+                  pattern="(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9\s]).+"
+                  title="Password must contain at least one uppercase letter, one number, and one special character."
                 />
 
                 <button
@@ -164,17 +184,33 @@ export default function LoginPage() {
                   onClick={() => setShowPassword((value) => !value)}
                   disabled={loading}
                 >
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  {showPassword ? (
+                    <EyeOff size={17} />
+                  ) : (
+                    <Eye size={17} />
+                  )}
                 </button>
               </div>
+
+              <p className="login-password-hint">
+                Password must contain at least:
+                <br />
+                • One uppercase letter (A–Z)
+                <br />
+                • One number (0–9)
+                <br />
+                • One special character (@, #, $, %)
+              </p>
             </div>
 
+            {/* Error Message */}
             {error && (
               <div className="login-error" role="alert">
                 {error}
               </div>
             )}
 
+            {/* Submit */}
             <button
               type="submit"
               className="login-submit"
@@ -206,3 +242,5 @@ export default function LoginPage() {
     </main>
   );
 }
+
+
