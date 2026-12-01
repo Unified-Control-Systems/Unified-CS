@@ -68,6 +68,51 @@ const PERMISSIONS = [
     action: 'delete',
     description: 'Delete roles',
   },
+  {
+    resource: 'hr',
+    action: 'read',
+    description: 'View HR records',
+  },
+  {
+    resource: 'hr',
+    action: 'create',
+    description: 'Create HR records',
+  },
+  {
+    resource: 'hr',
+    action: 'update',
+    description: 'Update HR records',
+  },
+  {
+    resource: 'hr',
+    action: 'delete',
+    description: 'Delete HR records',
+  },
+  {
+    resource: 'hr',
+    action: 'approve',
+    description: 'Approve or reject HR leave requests',
+  },
+  {
+    resource: 'crm',
+    action: 'read',
+    description: 'View CRM records',
+  },
+  {
+    resource: 'crm',
+    action: 'create',
+    description: 'Create CRM records',
+  },
+  {
+    resource: 'crm',
+    action: 'update',
+    description: 'Update CRM records',
+  },
+  {
+    resource: 'crm',
+    action: 'delete',
+    description: 'Delete CRM records',
+  },
 ];
 
 const ROLES = [
@@ -361,6 +406,245 @@ async function main() {
   });
 
   console.log('✓ ADMIN role assigned');
+
+  const hrRoleId = roles.get('HR_MANAGER');
+  if (hrRoleId) {
+    for (const key of ['hr.read', 'hr.create', 'hr.update', 'hr.delete', 'hr.approve']) {
+      const permissionId = permissions.get(key);
+      if (permissionId) {
+        await prisma.rolePermission.upsert({
+          where: { roleId_permissionId: { roleId: hrRoleId, permissionId } },
+          update: {},
+          create: { roleId: hrRoleId, permissionId },
+        });
+      }
+    }
+  }
+
+  const salesRoleId = roles.get('SALES_MANAGER');
+  if (salesRoleId) {
+    for (const key of ['crm.read', 'crm.create', 'crm.update', 'crm.delete']) {
+      const permissionId = permissions.get(key);
+      if (permissionId) {
+        await prisma.rolePermission.upsert({
+          where: { roleId_permissionId: { roleId: salesRoleId, permissionId } },
+          update: {},
+          create: { roleId: salesRoleId, permissionId },
+        });
+      }
+    }
+  }
+
+  /*
+   * ------------------------------------------------------------
+   * Sample HR & CRM Data (Idempotent)
+   * ------------------------------------------------------------
+   */
+
+  const hrDepartment = await prisma.department.findUnique({
+    where: {
+      organizationId_code: { organizationId: organization.id, code: 'HR' },
+    },
+  });
+  const salesDepartment = await prisma.department.findUnique({
+    where: {
+      organizationId_code: { organizationId: organization.id, code: 'SALES' },
+    },
+  });
+
+  const designations = [
+    { title: 'HR Manager', code: 'HR-MGR', description: 'Leads human resources operations' },
+    { title: 'Sales Executive', code: 'SLS-EXE', description: 'Manages leads and client accounts' },
+    { title: 'Software Engineer', code: 'ENG-SWE', description: 'Builds and maintains platform software' },
+  ];
+
+  const designationMap = new Map<string, string>();
+  for (const d of designations) {
+    const rec = await prisma.designation.upsert({
+      where: { organizationId_code: { organizationId: organization.id, code: d.code } },
+      update: { title: d.title, description: d.description, isActive: true },
+      create: { organizationId: organization.id, ...d, isActive: true },
+    });
+    designationMap.set(d.code, rec.id);
+  }
+
+  const employeesData = [
+    {
+      employeeCode: 'EMP-001',
+      firstName: 'System',
+      lastName: 'Administrator',
+      email: 'admin@unified-cs.local',
+      phone: '+91-9876543210',
+      userId: adminUser.id,
+      departmentId: hrDepartment?.id,
+      designationId: designationMap.get('HR-MGR'),
+    },
+    {
+      employeeCode: 'EMP-002',
+      firstName: 'Aarav',
+      lastName: 'Sharma',
+      email: 'aarav.sharma@unified-cs.local',
+      phone: '+91-9876501122',
+      departmentId: salesDepartment?.id,
+      designationId: designationMap.get('SLS-EXE'),
+    },
+    {
+      employeeCode: 'EMP-003',
+      firstName: 'Priya',
+      lastName: 'Nair',
+      email: 'priya.nair@unified-cs.local',
+      phone: '+91-9876503344',
+      departmentId: hrDepartment?.id,
+      designationId: designationMap.get('ENG-SWE'),
+    },
+  ];
+
+  const employeeMap = new Map<string, string>();
+  for (const emp of employeesData) {
+    const rec = await prisma.employee.upsert({
+      where: {
+        organizationId_employeeCode: {
+          organizationId: organization.id,
+          employeeCode: emp.employeeCode,
+        },
+      },
+      update: {
+        firstName: emp.firstName,
+        lastName: emp.lastName,
+        email: emp.email,
+        phone: emp.phone,
+        branchId: branch.id,
+        departmentId: emp.departmentId ?? null,
+        designationId: emp.designationId ?? null,
+      },
+      create: {
+        organizationId: organization.id,
+        branchId: branch.id,
+        ...emp,
+      },
+    });
+    employeeMap.set(emp.employeeCode, rec.id);
+  }
+
+  const emp2Id = employeeMap.get('EMP-002');
+  if (emp2Id) {
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    await prisma.attendance.upsert({
+      where: {
+        organizationId_employeeId_date: {
+          organizationId: organization.id,
+          employeeId: emp2Id,
+          date: today,
+        },
+      },
+      update: {},
+      create: {
+        organizationId: organization.id,
+        employeeId: emp2Id,
+        date: today,
+        checkIn: new Date(),
+        status: 'PRESENT',
+        notes: 'Checked in at office',
+      },
+    });
+
+    const existingLeave = await prisma.leaveRequest.findFirst({
+      where: { organizationId: organization.id, employeeId: emp2Id },
+    });
+    if (!existingLeave) {
+      await prisma.leaveRequest.create({
+        data: {
+          organizationId: organization.id,
+          employeeId: emp2Id,
+          leaveType: 'CASUAL',
+          startDate: new Date(Date.now() + 86400000 * 3),
+          endDate: new Date(Date.now() + 86400000 * 4),
+          reason: 'Family function out of town',
+          status: 'PENDING',
+        },
+      });
+    }
+  }
+
+  const existingLead = await prisma.lead.findFirst({
+    where: { organizationId: organization.id },
+  });
+  if (!existingLead) {
+    const lead = await prisma.lead.create({
+      data: {
+        organizationId: organization.id,
+        name: 'Vikram Mehta',
+        email: 'vikram@techvista.in',
+        phone: '+91-9811122233',
+        company: 'TechVista Solutions',
+        source: 'Website',
+        status: 'QUALIFIED',
+        assignedToId: adminUser.id,
+        notes: 'Interested in multi-branch inventory & HR rollout',
+      },
+    });
+
+    const customer = await prisma.customer.create({
+      data: {
+        organizationId: organization.id,
+        name: 'Apex Manufacturing Pvt Ltd',
+        email: 'contact@apexmfg.com',
+        phone: '+91-9822233344',
+        industry: 'Manufacturing',
+        address: 'Plot 14, Industrial Area, Bhopal',
+      },
+    });
+
+    await prisma.contact.create({
+      data: {
+        organizationId: organization.id,
+        customerId: customer.id,
+        firstName: 'Neha',
+        lastName: 'Kapoor',
+        email: 'neha.kapoor@apexmfg.com',
+        phone: '+91-9822233345',
+        title: 'Operations Director',
+        isPrimary: true,
+      },
+    });
+
+    const opp = await prisma.opportunity.create({
+      data: {
+        organizationId: organization.id,
+        customerId: customer.id,
+        title: 'Annual ERP Enterprise License',
+        value: 450000,
+        stage: 'NEGOTIATION',
+        expectedCloseDate: new Date(Date.now() + 86400000 * 14),
+        ownerId: adminUser.id,
+      },
+    });
+
+    await prisma.interaction.create({
+      data: {
+        organizationId: organization.id,
+        customerId: customer.id,
+        leadId: lead.id,
+        type: 'CALL',
+        summary: 'Discussed onboarding timeline and RBAC requirements',
+        createdById: adminUser.id,
+      },
+    });
+
+    await prisma.followUp.create({
+      data: {
+        organizationId: organization.id,
+        customerId: customer.id,
+        opportunityId: opp.id,
+        title: 'Send revised commercial proposal',
+        dueDate: new Date(Date.now() + 86400000 * 2),
+        assignedToId: adminUser.id,
+      },
+    });
+  }
+
+  console.log('✓ HR & CRM sample data seeded');
 
   console.log('🌱 Database seed completed successfully.');
 }

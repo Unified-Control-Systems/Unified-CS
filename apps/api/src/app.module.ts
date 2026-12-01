@@ -11,6 +11,8 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 
 import { AuthorizationModule } from './modules/authorization/authorization.module.js';
 import { RolesModule } from './modules/roles/roles.module.js';
+import { HrModule } from './modules/hr/hr.module.js';
+import { CrmModule } from './modules/crm/crm.module.js';
 
 @Module({
   imports: [
@@ -21,8 +23,10 @@ import { RolesModule } from './modules/roles/roles.module.js';
     AuthModule,
     DashboardModule,
     NotificationsModule,
-    AuthorizationModule, 
-    RolesModule
+    AuthorizationModule,
+    RolesModule,
+    HrModule,
+    CrmModule,
   ],
   controllers: [AppController],
   providers: [AppService],

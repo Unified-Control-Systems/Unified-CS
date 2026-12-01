@@ -20,6 +20,62 @@ enum NotificationType {
   ERROR
 }
 
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERN
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  ON_LEAVE
+  TERMINATED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  ON_LEAVE
+}
+
+enum LeaveType {
+  ANNUAL
+  SICK
+  CASUAL
+  UNPAID
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  CONVERTED
+  LOST
+}
+
+enum OpportunityStage {
+  PROSPECTING
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum InteractionType {
+  CALL
+  EMAIL
+  MEETING
+  NOTE
+}
+
 model Organization {
   id          String  @id @default(uuid()) @db.Uuid
   name        String
@@ -35,6 +91,18 @@ model Organization {
   notifications Notification[]
   files         File[]
   settings      Setting[]
+
+  designations      Designation[]
+  employees         Employee[]
+  attendances       Attendance[]
+  leaveRequests     LeaveRequest[]
+  employeeDocuments EmployeeDocument[]
+  leads             Lead[]
+  customers         Customer[]
+  contacts          Contact[]
+  opportunities     Opportunity[]
+  interactions      Interaction[]
+  followUps         FollowUp[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -67,6 +135,13 @@ model User {
   auditLogs     AuditLog[]
   notifications Notification[]
   uploadedFiles File[]
+
+  employeeProfile     Employee?
+  reviewedLeaves      LeaveRequest[] @relation("LeaveReviewer")
+  assignedLeads       Lead[]         @relation("LeadAssignee")
+  ownedOpportunities  Opportunity[]  @relation("OpportunityOwner")
+  createdInteractions Interaction[]  @relation("InteractionCreator")
+  assignedFollowUps   FollowUp[]     @relation("FollowUpAssignee")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -175,6 +250,7 @@ model Branch {
 
   users       User[]
   departments Department[]
+  employees   Employee[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -199,6 +275,7 @@ model Department {
   branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   users User[]
+  employees Employee[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -267,6 +344,8 @@ model File {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   uploadedBy   User?        @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
 
+  employeeDocuments EmployeeDocument[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -289,4 +368,285 @@ model Setting {
 
   @@unique([organizationId, key])
   @@index([organizationId])
+}
+
+
+// -----------------------------------------------------------------------------
+// HR Module Models
+// -----------------------------------------------------------------------------
+
+model Designation {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  title          String
+  code           String
+  description    String?
+  isActive       Boolean @default(true)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employees    Employee[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, code])
+  @@unique([organizationId, title])
+  @@index([organizationId])
+}
+
+model Employee {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  userId         String?        @unique @db.Uuid
+  employeeCode   String
+  firstName      String
+  lastName       String
+  email          String
+  phone          String?
+  branchId       String?        @db.Uuid
+  departmentId   String?        @db.Uuid
+  designationId  String?        @db.Uuid
+  joiningDate    DateTime?
+  employmentType EmploymentType @default(FULL_TIME)
+  status         EmployeeStatus @default(ACTIVE)
+  address        String?
+  emergencyContact String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  designation  Designation? @relation(fields: [designationId], references: [id], onDelete: SetNull)
+
+  attendances   Attendance[]
+  leaveRequests LeaveRequest[]
+  documents     EmployeeDocument[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, employeeCode])
+  @@unique([organizationId, email])
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([branchId])
+  @@index([departmentId])
+  @@index([designationId])
+}
+
+model Attendance {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @db.Uuid
+  employeeId     String           @db.Uuid
+  date           DateTime         @db.Date
+  checkIn        DateTime?
+  checkOut       DateTime?
+  status         AttendanceStatus @default(PRESENT)
+  notes          String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, employeeId, date])
+  @@index([organizationId])
+  @@index([employeeId, date])
+}
+
+model LeaveRequest {
+  id             String      @id @default(uuid()) @db.Uuid
+  organizationId String      @db.Uuid
+  employeeId     String      @db.Uuid
+  leaveType      LeaveType   @default(ANNUAL)
+  startDate      DateTime    @db.Date
+  endDate        DateTime    @db.Date
+  reason         String
+  status         LeaveStatus @default(PENDING)
+  approvedById   String?     @db.Uuid
+  reviewNotes    String?
+  reviewedAt     DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  approvedBy   User?        @relation("LeaveReviewer", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([employeeId])
+}
+
+model EmployeeDocument {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  employeeId     String  @db.Uuid
+  fileId         String? @db.Uuid
+  title          String
+  documentType   String
+  url            String?
+  notes          String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  file         File?        @relation(fields: [fileId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([employeeId])
+  @@index([fileId])
+}
+
+// -----------------------------------------------------------------------------
+// CRM Module Models
+// -----------------------------------------------------------------------------
+
+model Lead {
+  id             String     @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  name           String
+  email          String?
+  phone          String?
+  company        String?
+  source         String?
+  status         LeadStatus @default(NEW)
+  assignedToId   String?    @db.Uuid
+  notes          String?
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignedTo   User?         @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  convertedCustomer Customer? @relation("LeadConversion")
+  interactions Interaction[]
+  followUps    FollowUp[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([assignedToId])
+}
+
+model Customer {
+  id                  String  @id @default(uuid()) @db.Uuid
+  organizationId      String  @db.Uuid
+  name                String
+  email               String?
+  phone               String?
+  industry            String?
+  address             String?
+  convertedFromLeadId String? @unique @db.Uuid
+  isActive            Boolean @default(true)
+
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  convertedFromLead Lead?         @relation("LeadConversion", fields: [convertedFromLeadId], references: [id], onDelete: SetNull)
+  contacts          Contact[]
+  opportunities     Opportunity[]
+  interactions      Interaction[]
+  followUps         FollowUp[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([organizationId, isActive])
+}
+
+model Contact {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  customerId     String  @db.Uuid
+  firstName      String
+  lastName       String
+  email          String?
+  phone          String?
+  title          String?
+  isPrimary      Boolean @default(false)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([customerId])
+}
+
+model Opportunity {
+  id                String           @id @default(uuid()) @db.Uuid
+  organizationId    String           @db.Uuid
+  customerId        String           @db.Uuid
+  title             String
+  value             Decimal          @default(0) @db.Decimal(14, 2)
+  stage             OpportunityStage @default(PROSPECTING)
+  expectedCloseDate DateTime?
+  ownerId           String?          @db.Uuid
+  notes             String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  owner        User?        @relation("OpportunityOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  followUps    FollowUp[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([organizationId, stage])
+  @@index([customerId])
+}
+
+model Interaction {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  customerId     String?         @db.Uuid
+  leadId         String?         @db.Uuid
+  type           InteractionType @default(NOTE)
+  summary        String
+  occurredAt     DateTime        @default(now())
+  createdById    String?         @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  createdBy    User?        @relation("InteractionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([customerId])
+  @@index([leadId])
+}
+
+model FollowUp {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  customerId     String?   @db.Uuid
+  leadId         String?   @db.Uuid
+  opportunityId  String?   @db.Uuid
+  title          String
+  dueDate        DateTime
+  isCompleted    Boolean   @default(false)
+  completedAt    DateTime?
+  assignedToId   String?   @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  opportunity  Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  assignedTo   User?        @relation("FollowUpAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([organizationId, isCompleted, dueDate])
+  @@index([assignedToId])
 }
