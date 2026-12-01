@@ -13,6 +13,9 @@ import { AuthorizationModule } from './modules/authorization/authorization.modul
 import { RolesModule } from './modules/roles/roles.module.js';
 import { HrModule } from './modules/hr/hr.module.js';
 import { CrmModule } from './modules/crm/crm.module.js';
+import { InventoryModule } from './modules/inventory/inventory.module.js';
+import { SalesModule } from './modules/sales/sales.module.js';
+import { PurchasingModule } from './modules/purchasing/purchasing.module.js';
 
 @Module({
   imports: [
@@ -27,6 +30,9 @@ import { CrmModule } from './modules/crm/crm.module.js';
     RolesModule,
     HrModule,
     CrmModule,
+    InventoryModule,
+    SalesModule,
+    PurchasingModule,
   ],
   controllers: [AppController],
   providers: [AppService],

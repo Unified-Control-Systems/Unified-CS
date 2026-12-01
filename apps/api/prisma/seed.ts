@@ -113,6 +113,96 @@ const PERMISSIONS = [
     action: 'delete',
     description: 'Delete CRM records',
   },
+  {
+    resource: 'inventory',
+    action: 'read',
+    description: 'View inventory, products, warehouses, and stock movements',
+  },
+  {
+    resource: 'inventory',
+    action: 'create',
+    description: 'Create products, categories, warehouses, and suppliers',
+  },
+  {
+    resource: 'inventory',
+    action: 'update',
+    description: 'Update inventory master data',
+  },
+  {
+    resource: 'inventory',
+    action: 'delete',
+    description: 'Delete or deactivate inventory master data',
+  },
+  {
+    resource: 'inventory',
+    action: 'adjust',
+    description: 'Create stock adjustments',
+  },
+  {
+    resource: 'inventory',
+    action: 'transfer',
+    description: 'Create, complete, and cancel stock transfers',
+  },
+  {
+    resource: 'sales',
+    action: 'read',
+    description: 'View quotations, sales orders, invoices, and customer payments',
+  },
+  {
+    resource: 'sales',
+    action: 'create',
+    description: 'Create quotations and sales orders',
+  },
+  {
+    resource: 'sales',
+    action: 'update',
+    description: 'Update quotations and cancel sales orders',
+  },
+  {
+    resource: 'sales',
+    action: 'delete',
+    description: 'Delete draft sales records',
+  },
+  {
+    resource: 'sales',
+    action: 'confirm',
+    description: 'Confirm and fulfill sales orders (reserves and deducts stock)',
+  },
+  {
+    resource: 'sales',
+    action: 'invoice',
+    description: 'Issue sales invoices and record customer payments',
+  },
+  {
+    resource: 'purchasing',
+    action: 'read',
+    description: 'View purchase requests, orders, receipts, and supplier invoices',
+  },
+  {
+    resource: 'purchasing',
+    action: 'create',
+    description: 'Create purchase requests, purchase orders, and supplier invoices',
+  },
+  {
+    resource: 'purchasing',
+    action: 'update',
+    description: 'Submit purchase requests and send/cancel purchase orders',
+  },
+  {
+    resource: 'purchasing',
+    action: 'delete',
+    description: 'Delete draft purchasing records',
+  },
+  {
+    resource: 'purchasing',
+    action: 'approve',
+    description: 'Approve or reject purchase requests',
+  },
+  {
+    resource: 'purchasing',
+    action: 'receive',
+    description: 'Record goods receipts against purchase orders',
+  },
 ];
 
 const ROLES = [
@@ -423,13 +513,74 @@ async function main() {
 
   const salesRoleId = roles.get('SALES_MANAGER');
   if (salesRoleId) {
-    for (const key of ['crm.read', 'crm.create', 'crm.update', 'crm.delete']) {
+    for (const key of [
+      'crm.read',
+      'crm.create',
+      'crm.update',
+      'crm.delete',
+      'inventory.read',
+      'sales.read',
+      'sales.create',
+      'sales.update',
+      'sales.delete',
+      'sales.confirm',
+      'sales.invoice',
+    ]) {
       const permissionId = permissions.get(key);
       if (permissionId) {
         await prisma.rolePermission.upsert({
           where: { roleId_permissionId: { roleId: salesRoleId, permissionId } },
           update: {},
           create: { roleId: salesRoleId, permissionId },
+        });
+      }
+    }
+  }
+
+  const inventoryRoleId = roles.get('INVENTORY_MANAGER');
+  if (inventoryRoleId) {
+    for (const key of [
+      'inventory.read',
+      'inventory.create',
+      'inventory.update',
+      'inventory.delete',
+      'inventory.adjust',
+      'inventory.transfer',
+      'purchasing.read',
+      'purchasing.create',
+      'purchasing.update',
+      'purchasing.receive',
+    ]) {
+      const permissionId = permissions.get(key);
+      if (permissionId) {
+        await prisma.rolePermission.upsert({
+          where: {
+            roleId_permissionId: { roleId: inventoryRoleId, permissionId },
+          },
+          update: {},
+          create: { roleId: inventoryRoleId, permissionId },
+        });
+      }
+    }
+  }
+
+  const accountantRoleId = roles.get('ACCOUNTANT');
+  if (accountantRoleId) {
+    for (const key of [
+      'sales.read',
+      'sales.invoice',
+      'purchasing.read',
+      'purchasing.approve',
+      'purchasing.create',
+    ]) {
+      const permissionId = permissions.get(key);
+      if (permissionId) {
+        await prisma.rolePermission.upsert({
+          where: {
+            roleId_permissionId: { roleId: accountantRoleId, permissionId },
+          },
+          update: {},
+          create: { roleId: accountantRoleId, permissionId },
         });
       }
     }
@@ -645,6 +796,167 @@ async function main() {
   }
 
   console.log('✓ HR & CRM sample data seeded');
+
+  /*
+   * ------------------------------------------------------------
+   * Sample Inventory Data (Idempotent)
+   * ------------------------------------------------------------
+   */
+
+  const categoryHardware = await prisma.category.upsert({
+    where: {
+      organizationId_code: { organizationId: organization.id, code: 'ELEC' },
+    },
+    update: { name: 'Electronics & Hardware', isActive: true },
+    create: {
+      organizationId: organization.id,
+      name: 'Electronics & Hardware',
+      code: 'ELEC',
+      description: 'Barcode scanners, terminals, and warehouse hardware',
+    },
+  });
+
+  const mainWarehouse = await prisma.warehouse.upsert({
+    where: {
+      organizationId_code: { organizationId: organization.id, code: 'WH-HQ' },
+    },
+    update: { name: 'Central Warehouse', branchId: branch.id, isDefault: true },
+    create: {
+      organizationId: organization.id,
+      branchId: branch.id,
+      name: 'Central Warehouse',
+      code: 'WH-HQ',
+      city: 'Bhopal',
+      address: 'Plot 7, Logistics Park, Bhopal',
+      isDefault: true,
+    },
+  });
+
+  await prisma.warehouse.upsert({
+    where: {
+      organizationId_code: { organizationId: organization.id, code: 'WH-WEST' },
+    },
+    update: { name: 'West Fulfillment Hub', isDefault: false },
+    create: {
+      organizationId: organization.id,
+      name: 'West Fulfillment Hub',
+      code: 'WH-WEST',
+      city: 'Indore',
+      address: 'Sector B, Industrial Estate, Indore',
+      isDefault: false,
+    },
+  });
+
+  const sampleProducts = [
+    {
+      sku: 'HW-SCAN-01',
+      name: 'Wireless Barcode Scanner',
+      unitOfMeasure: 'UNIT',
+      costPrice: 2400,
+      sellingPrice: 3600,
+      reorderLevel: 10,
+      openingQty: 35,
+    },
+    {
+      sku: 'HW-PRNT-02',
+      name: 'Thermal Label Printer',
+      unitOfMeasure: 'UNIT',
+      costPrice: 7800,
+      sellingPrice: 11200,
+      reorderLevel: 5,
+      openingQty: 14,
+    },
+    {
+      sku: 'SUP-LBL-03',
+      name: 'Thermal Label Roll (1000 pcs)',
+      unitOfMeasure: 'ROLL',
+      costPrice: 180,
+      sellingPrice: 320,
+      reorderLevel: 25,
+      openingQty: 18,
+    },
+  ];
+
+  for (const prod of sampleProducts) {
+    const product = await prisma.product.upsert({
+      where: {
+        organizationId_sku: { organizationId: organization.id, sku: prod.sku },
+      },
+      update: {
+        name: prod.name,
+        categoryId: categoryHardware.id,
+        costPrice: prod.costPrice,
+        sellingPrice: prod.sellingPrice,
+        reorderLevel: prod.reorderLevel,
+        isActive: true,
+      },
+      create: {
+        organizationId: organization.id,
+        categoryId: categoryHardware.id,
+        sku: prod.sku,
+        name: prod.name,
+        unitOfMeasure: prod.unitOfMeasure,
+        costPrice: prod.costPrice,
+        sellingPrice: prod.sellingPrice,
+        reorderLevel: prod.reorderLevel,
+      },
+    });
+
+    const existingStock = await prisma.stock.findUnique({
+      where: {
+        organizationId_productId_warehouseId: {
+          organizationId: organization.id,
+          productId: product.id,
+          warehouseId: mainWarehouse.id,
+        },
+      },
+    });
+
+    if (!existingStock) {
+      await prisma.stock.create({
+        data: {
+          organizationId: organization.id,
+          productId: product.id,
+          warehouseId: mainWarehouse.id,
+          quantityOnHand: prod.openingQty,
+          quantityReserved: 0,
+        },
+      });
+
+      await prisma.stockMovement.create({
+        data: {
+          organizationId: organization.id,
+          productId: product.id,
+          warehouseId: mainWarehouse.id,
+          type: 'ADJUSTMENT_IN',
+          quantityDelta: prod.openingQty,
+          balanceAfter: prod.openingQty,
+          referenceType: 'SEED_OPENING',
+          notes: 'Initial seeded opening balance',
+          createdById: adminUser.id,
+        },
+      });
+    }
+  }
+
+  await prisma.supplier.upsert({
+    where: {
+      organizationId_code: { organizationId: organization.id, code: 'SUP-001' },
+    },
+    update: { name: 'Bharat Industrial Supplies', isActive: true },
+    create: {
+      organizationId: organization.id,
+      code: 'SUP-001',
+      name: 'Bharat Industrial Supplies',
+      contactName: 'Rajesh Verma',
+      email: 'orders@bharatindustrial.in',
+      phone: '+91-9893011223',
+      address: 'MIDC Phase II, Pune',
+      paymentTerms: 'Net 30',
+    },
+  });
+
+  console.log('✓ Inventory sample data seeded');
 
   console.log('🌱 Database seed completed successfully.');
 }
