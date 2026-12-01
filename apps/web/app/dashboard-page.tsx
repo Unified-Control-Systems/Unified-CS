@@ -11,9 +11,6 @@ import {
   ArrowDownRight,
   IndianRupee,
   ShoppingCart,
-  Package,
-  Download,
-  UserPlus,
   Activity,
   Bell,
 } from "lucide-react";

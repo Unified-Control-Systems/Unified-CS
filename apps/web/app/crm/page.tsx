@@ -121,50 +121,89 @@ export default function CrmPage() {
     type: "CALL",
     summary: "",
   });
-  const [fuForm, setFuForm] = useState({
-    customerId: "",
-    title: "",
-    dueDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+  const [fuForm, setFuForm] = useState(() => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return {
+      customerId: "",
+      title: "",
+      dueDate: tomorrow.toISOString().slice(0, 10),
+    };
   });
 
+  const fetchCrmData = useCallback(async () => {
+    const [
+      shell,
+      leadList,
+      custList,
+      contList,
+      oppList,
+      intList,
+      fuList,
+    ] = await Promise.all([
+      loadShellSession(),
+      erpFetch<Lead[]>("crm/leads"),
+      erpFetch<Customer[]>("crm/customers"),
+      erpFetch<Contact[]>("crm/contacts"),
+      erpFetch<Opportunity[]>("crm/opportunities"),
+      erpFetch<Interaction[]>("crm/interactions"),
+      erpFetch<FollowUp[]>("crm/follow-ups"),
+    ]);
+    return {
+      shell,
+      leadList,
+      custList,
+      contList,
+      oppList,
+      intList,
+      fuList,
+    };
+  }, []);
+
   const loadAll = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
-      const [
-        shell,
-        leadList,
-        custList,
-        contList,
-        oppList,
-        intList,
-        fuList,
-      ] = await Promise.all([
-        loadShellSession(),
-        erpFetch<Lead[]>("crm/leads"),
-        erpFetch<Customer[]>("crm/customers"),
-        erpFetch<Contact[]>("crm/contacts"),
-        erpFetch<Opportunity[]>("crm/opportunities"),
-        erpFetch<Interaction[]>("crm/interactions"),
-        erpFetch<FollowUp[]>("crm/follow-ups"),
-      ]);
-      setSession(shell);
-      setLeads(leadList);
-      setCustomers(custList);
-      setContacts(contList);
-      setOpportunities(oppList);
-      setInteractions(intList);
-      setFollowUps(fuList);
+      const data = await fetchCrmData();
+      setSession(data.shell);
+      setLeads(data.leadList);
+      setCustomers(data.custList);
+      setContacts(data.contList);
+      setOpportunities(data.oppList);
+      setInteractions(data.intList);
+      setFollowUps(data.fuList);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load CRM data");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchCrmData]);
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    let active = true;
+    fetchCrmData()
+      .then((data) => {
+        if (!active) return;
+        setSession(data.shell);
+        setLeads(data.leadList);
+        setCustomers(data.custList);
+        setContacts(data.contList);
+        setOpportunities(data.oppList);
+        setInteractions(data.intList);
+        setFollowUps(data.fuList);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(
+          err instanceof Error ? err.message : "Failed to load CRM data",
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchCrmData]);
 
   async function handleCreateLead(e: React.FormEvent) {
     e.preventDefault();

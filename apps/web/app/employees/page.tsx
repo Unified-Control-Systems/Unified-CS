@@ -148,40 +148,65 @@ export default function EmployeesPage() {
     url: "",
   });
 
+  const fetchHrData = useCallback(async () => {
+    const [shell, meta, empList, desigList, attList, leaveList] =
+      await Promise.all([
+        loadShellSession(),
+        erpFetch<{
+          branches: RefItem[];
+          departments: RefItem[];
+          designations: RefItem[];
+        }>("hr/metadata"),
+        erpFetch<Employee[]>("hr/employees"),
+        erpFetch<Designation[]>("hr/designations"),
+        erpFetch<AttendanceRecord[]>("hr/attendance"),
+        erpFetch<LeaveRecord[]>("hr/leaves"),
+      ]);
+    return { shell, meta, empList, desigList, attList, leaveList };
+  }, []);
+
   const loadAll = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
-      const [shell, meta, empList, desigList, attList, leaveList] =
-        await Promise.all([
-          loadShellSession(),
-          erpFetch<{
-            branches: RefItem[];
-            departments: RefItem[];
-            designations: RefItem[];
-          }>("hr/metadata"),
-          erpFetch<Employee[]>("hr/employees"),
-          erpFetch<Designation[]>("hr/designations"),
-          erpFetch<AttendanceRecord[]>("hr/attendance"),
-          erpFetch<LeaveRecord[]>("hr/leaves"),
-        ]);
-      setSession(shell);
-      setBranches(meta.branches);
-      setDepartments(meta.departments);
-      setEmployees(empList);
-      setDesignations(desigList);
-      setAttendance(attList);
-      setLeaves(leaveList);
+      const data = await fetchHrData();
+      setSession(data.shell);
+      setBranches(data.meta.branches);
+      setDepartments(data.meta.departments);
+      setEmployees(data.empList);
+      setDesignations(data.desigList);
+      setAttendance(data.attList);
+      setLeaves(data.leaveList);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load HR data");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchHrData]);
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    let active = true;
+    fetchHrData()
+      .then((data) => {
+        if (!active) return;
+        setSession(data.shell);
+        setBranches(data.meta.branches);
+        setDepartments(data.meta.departments);
+        setEmployees(data.empList);
+        setDesignations(data.desigList);
+        setAttendance(data.attList);
+        setLeaves(data.leaveList);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Failed to load HR data");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchHrData]);
 
   async function openProfile(id: string) {
     try {
