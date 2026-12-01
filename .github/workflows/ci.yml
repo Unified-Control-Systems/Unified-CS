@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-typecheck-unit-build:
+    name: Lint, Typecheck, Unit Tests & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter api exec prisma generate --config prisma7.config.ts
+
+      - name: Lint API
+        run: pnpm --filter api lint
+
+      - name: Lint Web
+        run: pnpm --filter web lint
+
+      - name: Typecheck API
+        run: pnpm --filter api exec tsc --noEmit
+
+      - name: Typegen & Typecheck Web
+        run: |
+          pnpm --filter web exec next typegen
+          pnpm --filter web exec tsc --noEmit
+
+      - name: Run API unit tests
+        run: pnpm --filter api test
+
+      - name: Build API
+        run: pnpm --filter api build
+
+      - name: Build Web
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+        run: pnpm --filter web build
+
+  integration-e2e:
+    name: Integration & E2E Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: unified_cs
+          POSTGRES_USER: unified_cs
+          POSTGRES_PASSWORD: unified_cs_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U unified_cs -d unified_cs"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: postgresql://unified_cs:unified_cs_dev@127.0.0.1:5432/unified_cs
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
+      JWT_ACCESS_SECRET: ci-test-jwt-access-secret-minimum-32-chars
+      JWT_ACCESS_EXPIRES_IN: 15m
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter api exec prisma generate --config prisma7.config.ts
+
+      - name: Apply database migrations
+        run: pnpm --filter api exec prisma migrate deploy --config prisma7.config.ts
+
+      - name: Seed database
+        run: pnpm --filter api db:seed
+
+      - name: Run API integration / E2E tests
+        run: pnpm --filter api test:e2e
