@@ -38,11 +38,19 @@ describe('SalesService', () => {
     fulfillReservation: vi.fn(),
   };
 
+  const mockQueues = {
+    enqueueAuditEvent: vi.fn().mockResolvedValue({ id: 'aud-1' }),
+  };
+
   let service: SalesService;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new SalesService(mockPrisma as never, mockStockLedger as never);
+    service = new SalesService(
+      mockPrisma as never,
+      mockStockLedger as never,
+      mockQueues as never,
+    );
   });
 
   it('reserves stock on sales order confirmation', async () => {
@@ -55,6 +63,7 @@ describe('SalesService', () => {
     });
     mockTx.salesOrder.update.mockResolvedValueOnce({
       id: 'so-1',
+      orderNumber: 'SO-1',
       status: SalesOrderStatus.CONFIRMED,
     });
 
@@ -63,6 +72,12 @@ describe('SalesService', () => {
     expect(result.status).toBe(SalesOrderStatus.CONFIRMED);
     expect(mockStockLedger.reserveStock).toHaveBeenCalledTimes(1);
     expect(mockTx.stockReservation.create).toHaveBeenCalledTimes(1);
+    expect(mockQueues.enqueueAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'SALES_ORDER_CONFIRMED',
+        entity: 'SalesOrder',
+      }),
+    );
   });
 
   it('releases active stock reservations when cancelling a confirmed order', async () => {

@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 
 import {
@@ -13,6 +14,7 @@ import {
   SupplierInvoiceStatus,
 } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
+import { QueuesService } from '../../common/queues/queues.service.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
 import {
   CreateGoodsReceiptDto,
@@ -38,7 +40,30 @@ export class PurchasingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly stockLedger: StockLedgerService,
+    @Optional() private readonly queuesService?: QueuesService,
   ) {}
+
+  private emitAuditEvent(
+    organizationId: string,
+    userId: string,
+    action: string,
+    entity: string,
+    entityId: string,
+    metadata?: Record<string, unknown>,
+  ) {
+    if (!this.queuesService) return;
+    void this.queuesService
+      .enqueueAuditEvent({
+        organizationId,
+        userId,
+        action,
+        entity,
+        entityId,
+        metadata,
+        persist: false,
+      })
+      .catch(() => undefined);
+  }
 
   private async assertSupplierInOrg(organizationId: string, supplierId: string) {
     const supplier = await this.prisma.supplier.findFirst({
@@ -155,7 +180,7 @@ export class PurchasingService {
       );
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.purchaseRequest.update({
         where: { id },
         data: {
@@ -178,6 +203,17 @@ export class PurchasingService {
 
       return updated;
     });
+
+    this.emitAuditEvent(
+      organizationId,
+      userId,
+      'PURCHASE_REQUEST_APPROVED',
+      'PurchaseRequest',
+      id,
+      { requestNumber: request.requestNumber },
+    );
+
+    return updated;
   }
 
   async rejectRequest(
@@ -391,7 +427,7 @@ export class PurchasingService {
     userId: string,
     dto: CreateGoodsReceiptDto,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const receipt = await this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findFirst({
         where: { id: dto.purchaseOrderId, organizationId },
         include: { items: true },
@@ -518,6 +554,17 @@ export class PurchasingService {
 
       return receipt;
     });
+
+    this.emitAuditEvent(
+      organizationId,
+      userId,
+      'GOODS_RECEIPT_RECORDED',
+      'GoodsReceipt',
+      receipt.id,
+      { receiptNumber: receipt.receiptNumber },
+    );
+
+    return receipt;
   }
 
   // ---------------------------------------------------------------------------
@@ -629,7 +676,7 @@ export class PurchasingService {
     invoiceId: string,
     dto: RecordSupplierPaymentDto,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const invoice = await tx.supplierInvoice.findFirst({
         where: { id: invoiceId, organizationId },
       });
@@ -701,6 +748,17 @@ export class PurchasingService {
 
       return { payment, invoice: updatedInvoice };
     });
+
+    this.emitAuditEvent(
+      organizationId,
+      userId,
+      'SUPPLIER_PAYMENT_RECORDED',
+      'SupplierPayment',
+      result.payment.id,
+      { supplierInvoiceId: invoiceId, amount: dto.amount },
+    );
+
+    return result;
   }
 
   async findAllPayments(organizationId: string) {

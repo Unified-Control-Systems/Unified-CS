@@ -23,11 +23,15 @@ describe('StockLedgerService', () => {
     notification: { findFirst: vi.fn(), create: vi.fn() },
   };
 
+  const mockQueues = {
+    enqueueLowStockAlert: vi.fn().mockResolvedValue({ id: 'job-1' }),
+  };
+
   let service: StockLedgerService;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new StockLedgerService({} as never);
+    service = new StockLedgerService({} as never, mockQueues as never);
     mockTx.product.findFirst.mockResolvedValue({
       id: productId,
       name: 'Barcode Scanner',
@@ -105,6 +109,13 @@ describe('StockLedgerService', () => {
 
     expect(reserved.stock.quantityReserved).toBe(5);
     expect(mockTx.notification.create).toHaveBeenCalledTimes(1);
+    expect(mockQueues.enqueueLowStockAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: orgId,
+        productSku: 'SKU-100',
+        quantityAvailable: 3,
+      }),
+    );
 
     mockTx.stock.findUnique.mockResolvedValueOnce({
       id: 'stk-1',

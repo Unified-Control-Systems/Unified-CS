@@ -36,11 +36,19 @@ describe('PurchasingService', () => {
     applyOnHandDelta: vi.fn(),
   };
 
+  const mockQueues = {
+    enqueueAuditEvent: vi.fn().mockResolvedValue({ id: 'aud-1' }),
+  };
+
   let service: PurchasingService;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new PurchasingService(mockPrisma as never, mockStockLedger as never);
+    service = new PurchasingService(
+      mockPrisma as never,
+      mockStockLedger as never,
+      mockQueues as never,
+    );
   });
 
   it('approves submitted purchase request and writes audit log', async () => {
@@ -58,6 +66,12 @@ describe('PurchasingService', () => {
 
     expect(approved.status).toBe(PurchaseRequestStatus.APPROVED);
     expect(mockTx.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(mockQueues.enqueueAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'PURCHASE_REQUEST_APPROVED',
+        entity: 'PurchaseRequest',
+      }),
+    );
   });
 
   it('receives partial goods receipt, increases stock, and marks PO PARTIALLY_RECEIVED', async () => {
