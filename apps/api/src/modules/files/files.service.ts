@@ -1,0 +1,205 @@
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { Readable } from 'node:stream';
+import { PrismaService } from '../../common/database/prisma.service.js';
+import {
+  STORAGE_PROVIDER,
+  type StorageProvider,
+} from './storage/storage.interface.js';
+
+export const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'text/plain',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]);
+
+export interface UploadedFilePayload {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
+}
+
+export interface SerializedFileRecord {
+  id: string;
+  organizationId: string;
+  uploadedById: string | null;
+  name: string;
+  storageKey: string;
+  mimeType: string | null;
+  size: string | null;
+  url: string | null;
+  isActive: boolean;
+  createdAt: Date;
+}
+
+function sanitizeFileName(rawName: string): string {
+  const base = rawName.split(/[/\\]/).pop() ?? 'file';
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]/g, '_');
+  return cleaned.slice(0, 120) || 'file';
+}
+
+function serializeFile(file: {
+  id: string;
+  organizationId: string;
+  uploadedById: string | null;
+  name: string;
+  storageKey: string;
+  mimeType: string | null;
+  size: bigint | null;
+  url: string | null;
+  isActive: boolean;
+  createdAt: Date;
+}): SerializedFileRecord {
+  return {
+    id: file.id,
+    organizationId: file.organizationId,
+    uploadedById: file.uploadedById,
+    name: file.name,
+    storageKey: file.storageKey,
+    mimeType: file.mimeType,
+    size: file.size !== null ? file.size.toString() : null,
+    url: file.url,
+    isActive: file.isActive,
+    createdAt: file.createdAt,
+  };
+}
+
+@Injectable()
+export class FilesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+  ) {}
+
+  async uploadFile(
+    organizationId: string,
+    userId: string,
+    file: UploadedFilePayload | undefined,
+  ): Promise<SerializedFileRecord> {
+    if (!file || !file.buffer || file.size <= 0) {
+      throw new BadRequestException('A non-empty file is required');
+    }
+
+    if (!ALLOWED_UPLOAD_MIME_TYPES.has(file.mimetype)) {
+      throw new BadRequestException(
+        `Unsupported file type: ${file.mimetype}`,
+      );
+    }
+
+    const safeName = sanitizeFileName(file.originalname);
+    const fileId = randomUUID();
+    const storageKey = `${organizationId}/${fileId}-${safeName}`;
+
+    await this.storage.putObject({
+      key: storageKey,
+      buffer: file.buffer,
+      mimeType: file.mimetype,
+    });
+
+    const record = await this.prisma.file.create({
+      data: {
+        id: fileId,
+        organizationId,
+        uploadedById: userId,
+        name: safeName,
+        storageKey,
+        mimeType: file.mimetype,
+        size: BigInt(file.size),
+        url: `/api/v1/files/${fileId}/download`,
+        isActive: true,
+      },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        organizationId,
+        userId,
+        action: 'FILE_UPLOADED',
+        entity: 'File',
+        entityId: record.id,
+        metadata: { name: record.name, mimeType: record.mimeType, size: file.size },
+      },
+    });
+
+    return serializeFile(record);
+  }
+
+  async findAll(organizationId: string): Promise<SerializedFileRecord[]> {
+    const records = await this.prisma.file.findMany({
+      where: { organizationId, isActive: true },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return records.map(serializeFile);
+  }
+
+  async getDownloadStream(
+    organizationId: string,
+    id: string,
+  ): Promise<{
+    name: string;
+    mimeType: string;
+    stream: Readable;
+  }> {
+    const file = await this.prisma.file.findFirst({
+      where: { id, organizationId, isActive: true },
+    });
+    if (!file) {
+      throw new NotFoundException('File not found');
+    }
+
+    const stream = await this.storage.getObjectStream(file.storageKey);
+    return {
+      name: file.name,
+      mimeType: file.mimeType ?? 'application/octet-stream',
+      stream,
+    };
+  }
+
+  async deleteFile(organizationId: string, userId: string, id: string) {
+    const file = await this.prisma.file.findFirst({
+      where: { id, organizationId, isActive: true },
+    });
+    if (!file) {
+      throw new NotFoundException('File not found');
+    }
+
+    const linkedDocCount = await this.prisma.employeeDocument.count({
+      where: { organizationId, fileId: id },
+    });
+
+    if (linkedDocCount > 0) {
+      await this.prisma.file.update({
+        where: { id },
+        data: { isActive: false },
+      });
+      return { deactivated: true, id };
+    }
+
+    await this.storage.deleteObject(file.storageKey).catch(() => undefined);
+    await this.prisma.file.delete({ where: { id } });
+
+    await this.prisma.auditLog.create({
+      data: {
+        organizationId,
+        userId,
+        action: 'FILE_DELETED',
+        entity: 'File',
+        entityId: id,
+        metadata: { name: file.name },
+      },
+    });
+
+    return { deleted: true, id };
+  }
+}

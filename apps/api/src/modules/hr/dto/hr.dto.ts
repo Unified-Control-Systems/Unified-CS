@@ -231,6 +231,10 @@ export class CreateEmployeeDocumentDto {
   documentType!: string;
 
   @IsOptional()
+  @IsUUID()
+  fileId?: string;
+
+  @IsOptional()
   @IsString()
   @MaxLength(500)
   url?: string;

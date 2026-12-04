@@ -203,6 +203,21 @@ const PERMISSIONS = [
     action: 'receive',
     description: 'Record goods receipts against purchase orders',
   },
+  {
+    resource: 'files',
+    action: 'read',
+    description: 'View and download uploaded files',
+  },
+  {
+    resource: 'files',
+    action: 'create',
+    description: 'Upload business and employee documents',
+  },
+  {
+    resource: 'files',
+    action: 'delete',
+    description: 'Delete uploaded files',
+  },
 ];
 
 const ROLES = [
@@ -499,7 +514,16 @@ async function main() {
 
   const hrRoleId = roles.get('HR_MANAGER');
   if (hrRoleId) {
-    for (const key of ['hr.read', 'hr.create', 'hr.update', 'hr.delete', 'hr.approve']) {
+    for (const key of [
+      'hr.read',
+      'hr.create',
+      'hr.update',
+      'hr.delete',
+      'hr.approve',
+      'files.read',
+      'files.create',
+      'files.delete',
+    ]) {
       const permissionId = permissions.get(key);
       if (permissionId) {
         await prisma.rolePermission.upsert({

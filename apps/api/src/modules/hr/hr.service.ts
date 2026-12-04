@@ -195,7 +195,14 @@ export class HrService {
         designation: { select: { id: true, title: true, code: true } },
         attendances: { orderBy: { date: 'desc' }, take: 15 },
         leaveRequests: { orderBy: { createdAt: 'desc' }, take: 15 },
-        documents: { orderBy: { createdAt: 'desc' } },
+        documents: {
+          orderBy: { createdAt: 'desc' },
+          include: {
+            file: {
+              select: { id: true, name: true, mimeType: true, url: true },
+            },
+          },
+        },
       },
     });
     if (!employee) throw new NotFoundException('Employee not found');
@@ -447,6 +454,11 @@ export class HrService {
     return this.prisma.employeeDocument.findMany({
       where: { organizationId, employeeId },
       orderBy: { createdAt: 'desc' },
+      include: {
+        file: {
+          select: { id: true, name: true, mimeType: true, url: true },
+        },
+      },
     });
   }
 
@@ -456,14 +468,32 @@ export class HrService {
     dto: CreateEmployeeDocumentDto,
   ) {
     await this.assertEmployeeInOrg(organizationId, employeeId);
+
+    let resolvedUrl = dto.url?.trim();
+    if (dto.fileId) {
+      const file = await this.prisma.file.findFirst({
+        where: { id: dto.fileId, organizationId, isActive: true },
+      });
+      if (!file) {
+        throw new NotFoundException('Uploaded file not found');
+      }
+      resolvedUrl = resolvedUrl ?? file.url ?? undefined;
+    }
+
     return this.prisma.employeeDocument.create({
       data: {
         organizationId,
         employeeId,
+        fileId: dto.fileId,
         title: dto.title.trim(),
         documentType: dto.documentType.trim(),
-        url: dto.url?.trim(),
+        url: resolvedUrl,
         notes: dto.notes?.trim(),
+      },
+      include: {
+        file: {
+          select: { id: true, name: true, mimeType: true, url: true },
+        },
       },
     });
   }
