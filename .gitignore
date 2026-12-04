@@ -46,9 +46,9 @@ node_modules/
 .env.production.local
 
 # Uploaded files, DB backups, and private keys
-storage/
-apps/api/storage/
-backups/
+/storage/
+/apps/api/storage/
+/backups/
 *.dump
 *.dump.sha256
 *.pem
