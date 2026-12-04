@@ -14,10 +14,12 @@
 | :--- | :--- | :--- |
 | `20261002115730_init` | Creates core enums (`UserStatus`, `NotificationType`) and 12 foundational tables (`Organization`, `User`, `Role`, `Permission`, `UserRole`, `RolePermission`, `Branch`, `Department`, `AuditLog`, `Notification`, `File`, `Setting`) with UUID PKs, composite unique keys, and foreign keys. | Applied |
 | `20261003122645_add_sessions` | Adds `Session` table (`refreshTokenHash`, `expiresAt`, `revokedAt`) linked to `User` with `ON DELETE CASCADE` and indexes on `(userId)`, `(expiresAt)`, and `(revokedAt)`. | Applied |
+| `20261201113710_add_hr_crm_modules` | Adds HR enums/tables (`Designation`, `Employee`, `Attendance`, `LeaveRequest`, `EmployeeDocument`) and CRM enums/tables (`Lead`, `Customer`, `Contact`, `Opportunity`, `Interaction`, `FollowUp`) with tenant-scoped unique constraints and indexes. | Applied |
+| `20261201145903_add_inventory_sales_purchasing` | Adds Inventory (`Category`, `Product`, `Warehouse`, `Supplier`, `Stock`, `StockMovement`, `StockAdjustment`, `StockTransfer`, `StockTransferItem`), Sales (`Quotation`, `QuotationItem`, `SalesOrder`, `SalesOrderItem`, `StockReservation`, `SalesInvoice`, `CustomerPayment`), and Purchasing (`PurchaseRequest`, `PurchaseRequestItem`, `PurchaseOrder`, `PurchaseOrderItem`, `GoodsReceipt`, `GoodsReceiptItem`, `SupplierInvoice`, `SupplierPayment`) models. | Applied |
 
 ### Seed Verification (`apps/api/prisma/seed.ts`)
 - Idempotent `upsert`-based seeding verified across repeated runs without duplicate records.
-- Seeds: `Demo Organization` (`demo-organization`), `Head Office` (`HQ`), 4 departments (`HR`, `INV`, `SALES`, `FIN`), 10 global permissions (`organization.*`, `users.*`, `roles.*`), 5 system roles (`ADMIN`, `HR_MANAGER`, `INVENTORY_MANAGER`, `SALES_MANAGER`, `ACCOUNTANT`), and the initial active admin user (`admin@unified-cs.local`).
+- Seeds: `Demo Organization` (`demo-organization`), `Head Office` (`HQ`), 4 departments (`HR`, `INV`, `SALES`, `FIN`), **37 global permissions** (`organization.*`, `users.*`, `roles.*`, `hr.*`, `crm.*`, `inventory.*`, `sales.*`, `purchasing.*`), 5 system roles (`ADMIN`, `HR_MANAGER`, `INVENTORY_MANAGER`, `SALES_MANAGER`, `ACCOUNTANT`), active admin user (`admin@unified-cs.local`), plus sample HR, CRM, and Inventory records.
 
 ---
 
@@ -221,3 +223,72 @@ erDiagram
    - Use `@db.Decimal(14, 2)` (never `Float`) for currency, totals, prices, and stock quantities where precision matters.
    - Never run destructive column drops or `prisma migrate reset` on shared branches—always generate forward-only migrations (`prisma migrate dev --create-only` to review SQL first).
    - Keep `Permission` seeding updated alongside every new module (`resource.action`) in `prisma/seed.ts`.
+
+---
+
+## 4. Business Domain ERD (HR, CRM, Inventory, Sales & Purchasing)
+
+```mermaid
+erDiagram
+    Organization ||--o{ Employee : "employs"
+    Organization ||--o{ Lead : "tracks"
+    Organization ||--o{ Customer : "serves"
+    Organization ||--o{ Product : "catalogs"
+    Organization ||--o{ Warehouse : "operates"
+    Organization ||--o{ Supplier : "sources_from"
+
+    Branch ||--o{ Employee : "hosts"
+    Branch ||--o{ Warehouse : "links_to"
+    Department ||--o{ Employee : "groups"
+    Designation ||--o{ Employee : "titles"
+    User ||--o| Employee : "links_profile"
+
+    Employee ||--o{ Attendance : "logs"
+    Employee ||--o{ LeaveRequest : "submits"
+    Employee ||--o{ EmployeeDocument : "attaches"
+    File ||--o{ EmployeeDocument : "stores_metadata"
+
+    Lead ||--o| Customer : "converts_to"
+    Customer ||--o{ Contact : "has"
+    Customer ||--o{ Opportunity : "pursues"
+    Customer ||--o{ Interaction : "logs"
+    Customer ||--o{ FollowUp : "schedules"
+    Customer ||--o{ Quotation : "receives"
+    Customer ||--o{ SalesOrder : "places"
+    Customer ||--o{ SalesInvoice : "billed"
+    Customer ||--o{ CustomerPayment : "pays"
+
+    Category ||--o{ Category : "subcategories"
+    Category ||--o{ Product : "classifies"
+    Product ||--o{ Stock : "stocked_in"
+    Warehouse ||--o{ Stock : "holds"
+    Product ||--o{ StockMovement : "ledger_for"
+    Warehouse ||--o{ StockMovement : "ledger_at"
+    Product ||--o{ StockAdjustment : "adjusted"
+    Warehouse ||--o{ StockTransfer : "transfers"
+    StockTransfer ||--o{ StockTransferItem : "contains"
+
+    Quotation ||--o{ QuotationItem : "lines"
+    Quotation ||--o| SalesOrder : "converts_to"
+    SalesOrder ||--o{ SalesOrderItem : "lines"
+    SalesOrder ||--o{ StockReservation : "reserves"
+    SalesOrder ||--o{ SalesInvoice : "generates"
+    SalesInvoice ||--o{ CustomerPayment : "settled_by"
+
+    PurchaseRequest ||--o{ PurchaseRequestItem : "lines"
+    PurchaseRequest ||--o{ PurchaseOrder : "fulfills"
+    Supplier ||--o{ PurchaseOrder : "supplies"
+    Warehouse ||--o{ PurchaseOrder : "receives_into"
+    PurchaseOrder ||--o{ PurchaseOrderItem : "lines"
+    PurchaseOrder ||--o{ GoodsReceipt : "receives"
+    GoodsReceipt ||--o{ GoodsReceiptItem : "lines"
+    Supplier ||--o{ SupplierInvoice : "bills"
+    PurchaseOrder ||--o{ SupplierInvoice : "billed_for"
+    SupplierInvoice ||--o{ SupplierPayment : "paid_by"
+```
+
+### Cross-Module Integrity Verification
+- **HR ↔ Core:** `Employee` links optionally to `User` (`@unique`), `Branch`, `Department`, and `Designation` using `onDelete: SetNull` so organizational restructuring does not delete employee records.
+- **CRM ↔ Sales:** `Quotation`, `SalesOrder`, `SalesInvoice`, and `CustomerPayment` reference CRM `Customer` directly (`onDelete: Restrict`), avoiding duplicate customer entities.
+- **Inventory ↔ Sales & Purchasing:** `StockLedgerService` inside `InventoryModule` is the single transactional authority mutating `Stock` and appending `StockMovement` rows for both `SalesModule` (`RESERVATION`, `RESERVATION_RELEASE`, `SALES_DISPATCH`) and `PurchasingModule` (`PURCHASE_RECEIPT`).
+- **Monetary Precision:** All prices, subtotals, tax amounts, invoice totals, and payments across `Opportunity`, `Quotation`, `SalesOrder`, `SalesInvoice`, `CustomerPayment`, `PurchaseOrder`, `SupplierInvoice`, and `SupplierPayment` use `@db.Decimal(14, 2)`.

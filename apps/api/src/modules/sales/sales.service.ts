@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 
 import {
@@ -12,6 +13,7 @@ import {
   StockReservationStatus,
 } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
+import { QueuesService } from '../../common/queues/queues.service.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
 import {
   ConvertQuotationDto,
@@ -38,7 +40,30 @@ export class SalesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly stockLedger: StockLedgerService,
+    @Optional() private readonly queuesService?: QueuesService,
   ) {}
+
+  private emitAuditEvent(
+    organizationId: string,
+    userId: string,
+    action: string,
+    entity: string,
+    entityId: string,
+    metadata?: Record<string, unknown>,
+  ) {
+    if (!this.queuesService) return;
+    void this.queuesService
+      .enqueueAuditEvent({
+        organizationId,
+        userId,
+        action,
+        entity,
+        entityId,
+        metadata,
+        persist: false,
+      })
+      .catch(() => undefined);
+  }
 
   private async assertCustomerInOrg(organizationId: string, customerId: string) {
     const customer = await this.prisma.customer.findFirst({
@@ -366,7 +391,7 @@ export class SalesService {
   }
 
   async confirmSalesOrder(organizationId: string, userId: string, id: string) {
-    return this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       const order = await tx.salesOrder.findFirst({
         where: { id, organizationId },
         include: { items: true },
@@ -435,10 +460,21 @@ export class SalesService {
 
       return updated;
     });
+
+    this.emitAuditEvent(
+      organizationId,
+      userId,
+      'SALES_ORDER_CONFIRMED',
+      'SalesOrder',
+      updated.id,
+      { orderNumber: updated.orderNumber },
+    );
+
+    return updated;
   }
 
   async fulfillSalesOrder(organizationId: string, userId: string, id: string) {
-    return this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       const order = await tx.salesOrder.findFirst({
         where: { id, organizationId },
         include: { reservations: true },
@@ -504,6 +540,17 @@ export class SalesService {
 
       return updated;
     });
+
+    this.emitAuditEvent(
+      organizationId,
+      userId,
+      'SALES_ORDER_FULFILLED',
+      'SalesOrder',
+      updated.id,
+      { orderNumber: updated.orderNumber },
+    );
+
+    return updated;
   }
 
   async cancelSalesOrder(organizationId: string, userId: string, id: string) {
@@ -653,7 +700,7 @@ export class SalesService {
     invoiceId: string,
     dto: RecordCustomerPaymentDto,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const invoice = await tx.salesInvoice.findFirst({
         where: { id: invoiceId, organizationId },
       });
@@ -725,6 +772,21 @@ export class SalesService {
 
       return { payment, invoice: updatedInvoice };
     });
+
+    this.emitAuditEvent(
+      organizationId,
+      userId,
+      'CUSTOMER_PAYMENT_RECORDED',
+      'CustomerPayment',
+      result.payment.id,
+      {
+        invoiceId,
+        amount: dto.amount,
+        status: result.invoice.status,
+      },
+    );
+
+    return result;
   }
 
   async findAllPayments(organizationId: string) {
