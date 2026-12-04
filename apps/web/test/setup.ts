@@ -1,0 +1,17 @@
+import '@testing-library/jest-dom/vitest';
+import { createElement, type ReactNode } from 'react';
+import { vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/',
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
+vi.mock('@/components/layout/app-shell', () => ({
+  AppShell: ({ children }: { children: ReactNode }) =>
+    createElement('div', { 'data-testid': 'app-shell-stub' }, children),
+}));

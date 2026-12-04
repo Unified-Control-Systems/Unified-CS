@@ -37,11 +37,22 @@ node_modules/
 
 # dotenv environment variables file
 .env
+.env.*
+!.env.example
 .env.local
 .env.development.local
 .env.test
 .env.test.local
 .env.production.local
+
+# Uploaded files, DB backups, and private keys
+storage/
+apps/api/storage/
+backups/
+*.dump
+*.dump.sha256
+*.pem
+*.key
 
 # Next.js build output
 .next/

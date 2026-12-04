@@ -15,13 +15,16 @@ import { CrmModule } from './modules/crm/crm.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 import { PurchasingModule } from './modules/purchasing/purchasing.module.js';
+import { FilesModule } from './modules/files/files.module.js';
 
 import { PrismaModule } from './common/database/prisma.module.js';
+import { ObservabilityModule } from './common/observability/observability.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
 import { QueuesModule } from './common/queues/queues.module.js';
 
 @Module({
   imports: [
+    ObservabilityModule,
     HealthModule,
     PrismaModule,
     RedisModule,
@@ -37,6 +40,7 @@ import { QueuesModule } from './common/queues/queues.module.js';
     InventoryModule,
     SalesModule,
     PurchasingModule,
+    FilesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -53,6 +53,9 @@ jobs:
       - name: Run API unit tests
         run: pnpm --filter api test
 
+      - name: Run Web component tests
+        run: pnpm --filter web test
+
       - name: Build API
         run: pnpm --filter api build
 

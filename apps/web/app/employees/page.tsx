@@ -147,6 +147,7 @@ export default function EmployeesPage() {
     documentType: "ID_PROOF",
     url: "",
   });
+  const [docFile, setDocFile] = useState<File | null>(null);
 
   const fetchHrData = useCallback(async () => {
     const [shell, meta, empList, desigList, attList, leaveList] =
@@ -319,15 +320,32 @@ export default function EmployeesPage() {
     e.preventDefault();
     if (!selectedEmployee) return;
     try {
+      let uploadedFileId: string | undefined;
+      if (docFile) {
+        const formData = new FormData();
+        formData.append("file", docFile);
+        const uploadRes = await fetch("/api/files/upload", {
+          method: "POST",
+          body: formData,
+        });
+        const uploadData = await uploadRes.json().catch(() => ({}));
+        if (!uploadRes.ok) {
+          throw new Error(uploadData?.message ?? "File upload failed");
+        }
+        uploadedFileId = uploadData.id;
+      }
+
       await erpFetch(`hr/employees/${selectedEmployee.id}/documents`, {
         method: "POST",
         body: JSON.stringify({
           title: docForm.title,
           documentType: docForm.documentType,
+          fileId: uploadedFileId,
           url: docForm.url || undefined,
         }),
       });
       setDocForm({ title: "", documentType: "ID_PROOF", url: "" });
+      setDocFile(null);
       await openProfile(selectedEmployee.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add document");
@@ -640,6 +658,14 @@ export default function EmployeesPage() {
                             setDocForm({ ...docForm, url: e.target.value })
                           }
                           className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                        />
+                        <input
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx"
+                          onChange={(e) =>
+                            setDocFile(e.target.files?.[0] ?? null)
+                          }
+                          className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-1.5 text-xs"
                         />
                         <button
                           type="submit"

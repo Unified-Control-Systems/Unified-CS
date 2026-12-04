@@ -40,6 +40,9 @@ describe('HrService', () => {
       create: vi.fn(),
       delete: vi.fn(),
     },
+    file: {
+      findFirst: vi.fn(),
+    },
   };
 
   let service: HrService;
@@ -106,5 +109,49 @@ describe('HrService', () => {
         }),
       }),
     );
+  });
+
+  it('validates and links fileId when adding an employee document', async () => {
+    const empId = 'emp-1';
+    const fileId = 'file-1';
+    mockPrisma.employee.findFirst.mockResolvedValue({ id: empId });
+    mockPrisma.file.findFirst.mockResolvedValue({
+      id: fileId,
+      name: 'offer.pdf',
+      mimeType: 'application/pdf',
+      url: '/api/v1/files/file-1/download',
+    });
+    mockPrisma.employeeDocument.create.mockResolvedValue({
+      id: 'doc-1',
+      employeeId: empId,
+      title: 'Offer Letter',
+      documentType: 'CONTRACT',
+      fileId,
+      url: '/api/v1/files/file-1/download',
+    });
+
+    const doc = await service.addEmployeeDocument(orgId, empId, {
+      title: 'Offer Letter',
+      documentType: 'CONTRACT',
+      fileId,
+    });
+
+    expect(mockPrisma.file.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: fileId,
+        organizationId: orgId,
+        isActive: true,
+      },
+    });
+    expect(mockPrisma.employeeDocument.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          employeeId: empId,
+          fileId,
+          url: '/api/v1/files/file-1/download',
+        }),
+      }),
+    );
+    expect(doc.fileId).toBe(fileId);
   });
 });

@@ -29,6 +29,36 @@ describe('Infrastructure Health, Redis & BullMQ (e2e)', () => {
     });
   });
 
+  it('GET /api/v1/health/details returns memory, uptime, and queue stats with request ID header', async () => {
+    const response = await request(ctx.app.getHttpServer())
+      .get('/api/v1/health/details')
+      .set('x-request-id', 'e2e-health-req-1')
+      .expect(200);
+
+    expect(response.headers['x-request-id']).toBe('e2e-health-req-1');
+    expect(response.body).toEqual(
+      expect.objectContaining({
+        status: 'ok',
+        service: 'erp-api',
+        version: '0.1.0',
+        database: 'connected',
+        redis: 'connected',
+        uptimeSeconds: expect.any(Number),
+        memory: expect.objectContaining({
+          rssMb: expect.any(Number),
+          heapUsedMb: expect.any(Number),
+          heapTotalMb: expect.any(Number),
+        }),
+      }),
+    );
+    expect(Array.isArray(response.body.queues)).toBe(true);
+    expect(response.body.queues.map((q: { name: string }) => q.name)).toEqual([
+      'system',
+      'notifications',
+      'audit',
+    ]);
+  });
+
   it('supports Redis set/get/del roundtrip', async () => {
     const key = `it:redis:${Date.now()}`;
     await ctx.redis.set(key, 'unified-cs-ok', 30);
