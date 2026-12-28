@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { clearAuthCookies, clientHeaders } from "@/lib/server/auth-proxy";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { API_URL } from "@/lib/server/api-url";
 
 export async function POST(request: NextRequest) {
   const refreshToken = request.cookies.get(

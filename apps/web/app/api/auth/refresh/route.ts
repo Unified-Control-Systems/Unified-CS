@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { forwardedFor } from "@/lib/forwarded-for";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { API_URL } from "@/lib/server/api-url";
 
 export async function POST(request: NextRequest) {
   try {
