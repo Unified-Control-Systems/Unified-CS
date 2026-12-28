@@ -65,6 +65,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      # The web container is on the private Docker network and forwards client IPs.
+      TRUST_PROXY: ${TRUST_PROXY:-uniquelocal}
     ports:
       - "${API_PORT:-4000}:4000"
     volumes:

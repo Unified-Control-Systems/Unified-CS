@@ -1,6 +1,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 
+import { forwardedFor } from "@/lib/forwarded-for";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
 interface AuthTokens {
@@ -72,6 +74,7 @@ export async function GET(request: NextRequest) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...forwardedFor(request),
         },
         body: JSON.stringify({ refreshToken }),
         cache: "no-store",
@@ -89,9 +92,15 @@ export async function GET(request: NextRequest) {
           },
           cache: "no-store",
         });
-      } else {
+      } else if (refreshResponse.status === 401) {
         // Refresh token is invalid, expired, or revoked.
         apiResponse = null;
+      } else {
+        // Temporary failure such as 429: keep the session.
+        return NextResponse.json(
+          { message: "Unable to refresh session. Please try again shortly." },
+          { status: refreshResponse.status },
+        );
       }
     }
 

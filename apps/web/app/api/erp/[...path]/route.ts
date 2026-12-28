@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { forwardedFor } from "@/lib/forwarded-for";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
 interface AuthTokens {
@@ -74,7 +76,10 @@ async function handleProxy(
     if ((!apiResponse || apiResponse.status === 401) && refreshToken) {
       const refreshRes = await fetch(`${API_URL}/auth/refresh`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...forwardedFor(request),
+        },
         body: JSON.stringify({ refreshToken }),
         cache: "no-store",
       });

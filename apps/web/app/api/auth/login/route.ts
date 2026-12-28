@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { forwardedFor } from "@/lib/forwarded-for";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
 interface LoginResponse {
@@ -30,6 +32,7 @@ export async function POST(request: NextRequest) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        ...forwardedFor(request),
       },
       body: JSON.stringify(body),
       cache: "no-store",
