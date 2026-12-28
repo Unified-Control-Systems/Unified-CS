@@ -1,0 +1,159 @@
+# User manual
+
+What you see depends on your roles. If a button or menu entry is missing, ask
+your administrator for access. Your organization may also have switched a module
+off.
+
+## Your account
+
+**Sign in.** Enter your Organization ID, email address and password. The
+Organization ID is the short name of your organization, such as
+`demo-organization`.
+
+**Create an organization.** On the sign-in page choose **Create an
+organization**. Enter its name, an Organization ID and your details. Open the link
+in the email you receive, then sign in. You become its administrator. This needs
+email to be configured on the server.
+
+**Accept an invitation.** Open the link you were given and choose a password. The
+link works once, for 7 days.
+
+**Forgot your password.** Choose **Forgot your password?** on the sign-in page.
+The emailed link works once, for 30 minutes. If email is not configured, ask your
+administrator for a password reset link.
+
+**Change your password or end a session.** Open the menu with your name and choose
+**Account security**. Sign out any session you do not recognize, or use **Sign out
+all others**.
+
+A password needs at least 10 characters with a capital letter, a number and a
+special character.
+
+## Administration
+
+Open **Organization**, **Branches**, **Users** or **Roles** in the menu.
+
+### Set up the organization
+
+On **Organization**, each section is saved on its own: profile, contact, regional
+settings, tax and modules. Currency and date format apply to the whole web app.
+The tax rate is added to new quotations and sales orders.
+
+Switching off a module hides it from everyone. Its records are kept and return
+when you switch it on. Sales needs CRM and Inventory; Purchasing needs Inventory.
+
+### Add branches and departments
+
+On **Branches** choose **Add**, for a branch or a department. The code must be unique. One that is
+in use cannot be deleted; untick **Active** instead.
+
+### Invite a user
+
+1. On **Users** choose **Invite user**.
+2. Enter name and email, and choose roles.
+3. Choose **Create invitation**.
+4. Copy the link and send it to the person, or email it from the same page. The
+   link is shown only once; **New invitation link** makes another.
+
+### Manage a user
+
+Select the user in the list. You can change roles and details, and see what they
+did.
+
+| Action                  | Effect                                                            |
+| ----------------------- | ----------------------------------------------------------------- |
+| **Suspend**             | Signs them out and blocks sign-in until you choose **Reactivate** |
+| **Deactivate**          | The same, for someone who has left. **Reactivate** undoes it      |
+| **Withdraw invitation** | The link stops working                                            |
+| **Password reset link** | A link with which they choose a new password                      |
+
+You cannot change your own status, manage someone who has more access than you, or
+remove the last administrator.
+
+### Create a role
+
+On **Roles** choose **New role**, name it in capitals such as `STORE_KEEPER`, and
+tick its permissions. You can only give permissions that you have. The five system
+roles cannot be changed.
+
+## Human Resources
+
+| Task                                       | Where                                                                                     |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Add an employee                            | Employees tab, **Add Employee**                                                           |
+| See a profile, change branch or department | Employees tab, **View**                                                                   |
+| Attach a document                          | In the profile, **Add Document**                                                          |
+| Add a job title                            | Designations tab, **Add Designation**                                                     |
+| Record attendance                          | Attendance tab, **Record Attendance**. A second entry for the same day replaces the first |
+| Request leave                              | Leave Requests tab, **Submit Leave Request**                                              |
+| Decide on leave                            | Leave Requests tab, **Approve** or **Reject**. You cannot decide on your own              |
+
+Yearly leave per employee is 20 annual, 12 sick and 10 casual days. Unpaid leave
+has no limit. All days between start and end count, including weekends.
+
+## CRM
+
+1. On **Leads**, add a lead.
+2. When it becomes serious, choose **Convert**. This creates a customer and a
+   contact.
+3. On **Customers & Contacts**, add further customers and contacts.
+4. On **Opportunities**, add possible deals and change their stage as they
+   progress.
+5. On **Interactions & Follow-ups**, log calls and meetings, and schedule tasks.
+   Click a follow-up to mark it done.
+
+## Inventory
+
+**Add a product.** On **Products & Categories** use **Add Product**. The reorder
+level is the amount at which you are warned; 0 means never.
+
+**Enter opening stock.** On **Adjustments & Transfers** use **Stock Adjustment**
+with the reason `OPENING_STOCK` and the quantity.
+
+**Correct stock.** Use **Stock Adjustment** with a positive or negative quantity
+and a reason. Stock cannot fall below what is reserved for orders.
+
+**Move stock.** Use **Create Stock Transfer**, then **Complete** when the goods
+arrive. Stock changes only when you complete it.
+
+**Check stock.** **Warehouses & Stock** shows what is on hand and available.
+**Suppliers & Ledger** shows every movement, and is where you add suppliers.
+
+## Sales
+
+1. On **Quotations** create a quotation.
+2. Choose the warehouse and **Convert to Order**. You can also create an order
+   directly on **Sales Orders**.
+3. **Confirm & Reserve** sets the stock aside. It fails if too little is
+   available.
+4. **Fulfill & Dispatch** takes the goods out of stock.
+5. **Generate Invoice** creates the invoice.
+6. On **Invoices & Payments** choose **Record Payment**, for all or part of the
+   amount.
+
+To cancel an order, choose **Cancel** before it is fulfilled. An invoice made by
+mistake can be voided with **Void** until a payment is recorded.
+
+## Purchasing
+
+1. On **Purchase Requests** create a request and choose **Submit**.
+2. Someone else chooses **Approve** or **Reject**.
+3. On **Purchase Orders** create an order. You may choose the approved request.
+4. **Send PO** marks it as sent. Send the order to the supplier yourself; the
+   system does not.
+5. **Receive Goods** adds everything still open to stock.
+6. **Record Bill** enters the supplier's bill.
+7. On **Supplier Bills** choose **Pay Bill** when you have paid. The system records
+   the payment; it does not move money.
+
+## When something does not work
+
+| Message or problem                             | What to do                                               |
+| ---------------------------------------------- | -------------------------------------------------------- |
+| You do not have the required permissions       | Ask an administrator for the role                        |
+| The module is turned off for your organization | An administrator can switch it on under **Organization** |
+| Too many attempts                              | Wait for the time shown, then try again                  |
+| The link does not work                         | It was used, replaced or has expired. Ask for a new one  |
+| Finance or Reports shows "not found"           | These areas are not available yet                        |
+
+The bell shows your notifications. At present these are low-stock warnings.

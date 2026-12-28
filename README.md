@@ -1,200 +1,148 @@
-# Unified-CS ERP Platform
+# Unified-CS
 
-### Modular & Configurable Enterprise Resource Planning System
+Unified-CS is a multi-tenant ERP: one installation serves several organizations,
+and each sees only its own data. It covers people, customers, stock, sales and
+purchasing, with roles that decide who may do what.
 
-> Building a flexible ERP platform that adapts to different business requirements.
+It is a final-year capstone project and is still being built.
 
-The ERP Platform is a **modular, multi-tenant, and configurable Enterprise Resource Planning system** designed to manage and integrate core business operations within a single platform.
+## Status
 
-Unlike traditional ERP systems built for a single business model, this platform is designed with **modularity, configurability, scalability, and tenant isolation** in mind, allowing it to be adapted for different organizations and industries without rewriting the core system.
+| Area                                                               | State                 | What works                                                                                          |
+| ------------------------------------------------------------------ | --------------------- | --------------------------------------------------------------------------------------------------- |
+| Accounts                                                           | Works                 | Register an organization, sign in, reset a password, change a password, see and end sessions        |
+| Users and roles                                                    | Works                 | Invite, suspend and deactivate users; custom roles; 40 permissions                                  |
+| Organization                                                       | Works                 | Branches, departments, currency, time zone, date format, tax rate, switching modules off            |
+| HR                                                                 | Works                 | Employees, designations, attendance, leave with approval and yearly limits, documents               |
+| CRM                                                                | Works                 | Leads, customers, contacts, opportunities, interactions, follow-ups                                 |
+| Inventory                                                          | Works                 | Products, categories, warehouses, suppliers, stock ledger, adjustments, transfers, low-stock alerts |
+| Sales                                                              | Works                 | Quotation, order, stock reservation, invoice, payment                                               |
+| Purchasing                                                         | Works                 | Request, approval, order, goods receipt, supplier bill, payment                                     |
+| Files                                                              | Partly                | Upload, list and download through the API; the web app can only attach employee documents           |
+| Notifications                                                      | Partly                | In-app list; only low stock creates notifications                                                   |
+| Dashboard                                                          | Partly                | Counts and recent activity; the finance and orders panels are placeholders                          |
+| Email                                                              | Built, not configured | Needs an SMTP account. In development, messages appear in the API log                               |
+| Staging                                                            | Built, no server      | Images are published on every push to `main`; deployment is skipped                                 |
+| Finance                                                            | In progress           |                                                                                                     |
+| Reports, custom fields, global search, CSV and PDF export, Swagger | Planned               |                                                                                                     |
 
----
+Known gaps are listed in the [requirements specification](docs/requirements/srs.md#known-gaps).
 
-## Key Features
+## Built with
 
-* **Multi-Tenancy** - Support multiple organizations with secure data isolation.
-* **Authentication & RBAC** - Secure authentication with role-based permissions.
-* **User & Organization Management** - Manage employees, departments, branches, and organizational settings.
-* **Human Resources** - Employee records, attendance, leave management, and HR workflows.
-* **CRM** - Manage leads, customers, contacts, opportunities, and interactions.
-* **Inventory Management** - Products, warehouses, stock levels, transfers, and stock movements.
-* **Sales Management** - Quotations, sales orders, invoices, payments, and customer transactions.
-* **Purchase Management** - Suppliers, purchase requests, purchase orders, and goods receipts.
-* **Finance** - Income, expenses, invoices, payments, accounts, and financial summaries.
-* **Reporting & Analytics** - Business insights across sales, inventory, finance, HR, and customers.
-* **Notifications** - In-app and email notifications with configurable preferences.
-* **Audit Logging** - Track important user and system activities.
-* **Configurable Modules** - Enable and configure features based on business requirements.
-* **Document Management** - Secure storage and management of business documents.
-* **Approval Workflows** - Support configurable approval processes for business operations.
-* **Import & Export** - Bulk CSV import/export with validation and error reporting.
-* **Global Search** - Search across multiple business entities from a unified interface.
+| Part     | Technology                                       |
+| -------- | ------------------------------------------------ |
+| Web      | Next.js 16, React 19, Tailwind CSS 4, TypeScript |
+| API      | NestJS 12, Prisma 7, TypeScript                  |
+| Data     | PostgreSQL 17, Redis 7, BullMQ                   |
+| Files    | Local disk, or any S3-compatible storage         |
+| Tests    | Vitest, Supertest, Testing Library               |
+| Delivery | pnpm, Turborepo, Docker, GitHub Actions          |
 
----
-
-## How It Works
-
-```text
-                    Organization
-                         │
-                         ▼
-                Authentication & RBAC
-                         │
-                         ▼
-                ERP Platform Core
-                         │
-        ┌────────────────┼────────────────┐
-        ▼                ▼                ▼
-       HR               CRM          Inventory
-        │                │                │
-        └────────────────┼────────────────┘
-                         │
-             ┌───────────┼───────────┐
-             ▼           ▼           ▼
-           Sales      Purchasing   Finance
-             │           │           │
-             └───────────┼───────────┘
-                         ▼
-                Reporting & Analytics
-```
----
-
-## Architecture
-### Multi-tenant Modular Monolith Architecture
-```text
-                         ┌─────────────────┐
-                         │    Next.js Web  │
-                         │    Application  │
-                         └────────┬────────┘
-                                  │
-                                  ▼
-                         ┌─────────────────┐
-                         │   NestJS API    │
-                         │   Modular Core  │
-                         └────────┬────────┘
-                                  │
-              ┌───────────────────┼───────────────────┐
-              ▼                   ▼                   ▼
-        Business Modules      Core Modules       Background Jobs
-              │                   │                   │
-        ┌─────┼─────┐       ┌─────┼─────┐             ▼
-        ▼     ▼     ▼       ▼     ▼     ▼          BullMQ
-       HR    CRM  Inventory  Auth  RBAC  Audit
-        │     │     │
-        └─────┼─────┘
-              ▼
-        PostgreSQL
-              │
-        ┌─────┴─────┐
-        ▼           ▼
-      Redis      Object Storage
-```
----
-
-## Multi-Tenancy
-
-```text
-                    ERP Platform
-                         │
-          ┌──────────────┼──────────────┐
-          ▼              ▼              ▼
-     Organization A  Organization B  Organization C
-          │              │              │
-          ▼              ▼              ▼
-       Users          Users          Users
-       Data           Data           Data
-       Roles          Roles          Roles
-
+```mermaid
+flowchart LR
+    B[Browser] -->|httpOnly cookies| W[Next.js web app :3000]
+    W -->|Bearer token| A[NestJS API :4000]
+    A --> P[(PostgreSQL)]
+    A --> R[(Redis: queues and rate limits)]
+    A --> F[(Files: disk or S3)]
+    A -.->|when configured| M[SMTP server]
 ```
 
-## Core Modules
+More in [Architecture](docs/architecture/overview.md).
 
-### Identity & Access
+## Getting started
 
-* **Authentication** - Secure user authentication and login management.
-* **Access & Refresh Tokens** - Secure token-based authentication with access and refresh tokens.
-* **User Sessions** - Manage and track active user sessions.
-* **Password Management** - Secure password creation, updates, and recovery.
-* **Email Verification** - Verify user email addresses for account security.
-* **Role-Based Access Control** - Manage permissions based on user roles.
-* **Resource-Action Permissions** - Control access to specific resources and actions.
+You need Node.js 22 or newer, pnpm 10, and Docker with Compose. Ports 3000,
+4000, 5432 and 6379 must be free. The commands are for a Unix-like shell; on
+Windows use Git Bash or WSL.
 
-### Organization Management
+1. Get the code and its packages.
 
-* **Organizations** - Create and manage multiple organizations.
-* **Branches** - Manage organization branches and their operations.
-* **Departments** - Create and manage organizational departments.
-* **Organization Settings** - Configure organization-level settings and preferences.
-* **Business Configuration** - Configure business-specific rules and settings.
-* **Module Activation** - Enable or disable modules based on business requirements.
-* **User Invitations** - Invite and onboard users into organizations.
+   ```bash
+   git clone https://github.com/Unified-Control-Systems/Unified-CS.git
+   cd Unified-CS
+   pnpm install
+   ```
 
-### Human Resources
+2. Create the two environment files.
 
-* **Employees** - Manage employee records and information.
-* **Departments** - Organize employees into different departments.
-* **Designations** - Manage employee designations and positions.
-* **Attendance** - Track and manage employee attendance.
-* **Leave Management** - Manage employee leave requests and records.
-* **Employee Documents** - Store and manage employee-related documents.
-* **Approval Workflows** - Handle configurable HR approval processes.
+   ```bash
+   sed "s/^JWT_ACCESS_SECRET=.*/JWT_ACCESS_SECRET=$(openssl rand -hex 32)/" \
+     apps/api/.env.example > apps/api/.env
+   echo "API_URL=http://localhost:4000/api/v1" > apps/web/.env.local
+   ```
 
-### CRM
+   The first command copies `apps/api/.env.example` and fills in a random
+   `JWT_ACCESS_SECRET`.
 
-* **Leads** - Capture, manage, and track potential customers.
-* **Customers** - Maintain customer profiles and business information.
-* **Contacts** - Manage customer and business contacts.
-* **Opportunities** - Track and manage potential sales opportunities.
-* **Follow-ups** - Schedule and manage customer follow-ups.
-* **Interactions** - Record and track customer interactions.
-* **Customer Activity Timeline** - View a complete timeline of customer activities.
+3. Start PostgreSQL and Redis, then create and fill the database.
 
-### Inventory
+   ```bash
+   docker compose up -d
+   pnpm --filter api exec prisma generate --config prisma7.config.ts
+   pnpm --filter api exec prisma migrate deploy --config prisma7.config.ts
+   pnpm --filter api db:seed
+   ```
 
-* **Products** - Manage products and their details.
-* **Categories** - Organize products into categories.
-* **Warehouses** - Manage multiple warehouses and storage locations.
-* **Stock Management** - Track and manage inventory levels.
-* **Stock Movements** - Track incoming, outgoing, and adjusted stock.
-* **Transfers** - Transfer inventory between warehouses or locations.
-* **Suppliers** - Manage supplier information and relationships.
-* **Goods Receipts** - Record and manage received goods.
+4. Start the API and the web app.
 
-### Sales
+   ```bash
+   pnpm dev
+   ```
 
-* **Quotations** - Create and manage customer quotations.
-* **Sales Orders** - Create and manage customer sales orders.
-* **Order Items** - Manage individual items within sales orders.
-* **Invoices** - Generate and manage customer invoices.
-* **Payments** - Record and manage customer payments.
-* **Order Lifecycle Management** - Track orders from quotation through completion.
+5. Open <http://localhost:3000> and sign in with the development account:
 
-### Purchasing
+   | Field           | Value                    |
+   | --------------- | ------------------------ |
+   | Organization ID | `demo-organization`      |
+   | Email           | `admin@unified-cs.local` |
+   | Password        | `Admin@12345`            |
 
-* **Purchase Requests** - Create and manage internal purchase requests.
-* **Purchase Orders** - Create and manage supplier purchase orders.
-* **Suppliers** - Manage supplier information and relationships.
-* **Goods Receipts** - Record and manage goods received from suppliers.
-* **Supplier Invoices** - Manage invoices received from suppliers.
-* **Supplier Payments** - Track and manage payments made to suppliers.
+The seed is for development only. Never run it against a real installation: it
+creates this known password, and running it again resets it.
 
-### Finance
+After pulling changes, repeat `pnpm install` and step 3; each command is safe to
+repeat.
 
-* **Chart of Accounts** - Manage financial accounts and account structures.
-* **Income** - Record and manage business income.
-* **Expenses** - Track and manage business expenses.
-* **Transactions** - Record and manage financial transactions.
-* **Invoices** - Manage financial invoices and billing records.
-* **Payments** - Track incoming and outgoing payments.
-* **Financial Summaries** - View summarized financial information and performance.
+## Commands
 
-### Reporting
+Run these from the repository root.
 
-* **Sales Reports** - Analyze sales performance and transactions.
-* **Purchase Reports** - Analyze purchasing activity and supplier transactions.
-* **Inventory Reports** - Monitor stock levels, movements, and inventory performance.
-* **Employee Reports** - Generate reports on employees and HR activities.
-* **Customer Reports** - Analyze customer information and activities.
-* **Revenue Reports** - Track and analyze business revenue.
-* **Expense Reports** - Monitor and analyze business expenses.
-* **Outstanding Payments** - Track pending and overdue payments.
+| Command                      | Purpose                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| `pnpm dev`                   | Run API and web app, reloading on changes                                       |
+| `pnpm build`                 | Build both                                                                      |
+| `pnpm lint`                  | Lint both                                                                       |
+| `pnpm --filter api test`     | API unit tests                                                                  |
+| `pnpm --filter web test`     | Web component tests                                                             |
+| `pnpm --filter api test:e2e` | API tests with a real database and Redis; read [Testing](docs/testing.md) first |
+| `pnpm --filter api db:seed`  | Create or reset the development data                                            |
+
+Do not use `pnpm test` at the root yet. It fails because the empty packages
+under `packages/` have placeholder test scripts.
+
+## Layout
+
+```text
+apps/api        NestJS API, Prisma schema, migrations and seed
+apps/web        Next.js web app
+packages/       Reserved for shared code; empty so far
+docs/           Documentation
+scripts/        Database backup and restore, health monitoring
+.github/        CI and staging workflows
+```
+
+## Documentation
+
+Start at the [documentation index](docs/README.md). Most used:
+[user manual](docs/user-manual.md), [API reference](docs/api/reference.md),
+[architecture](docs/architecture/overview.md), [security](docs/security/overview.md)
+and [deployment](docs/deployment.md).
+
+To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md). To report a
+vulnerability, read [SECURITY.md](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE)
