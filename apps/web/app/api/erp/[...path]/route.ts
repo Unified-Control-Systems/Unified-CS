@@ -43,6 +43,12 @@ async function handleProxy(
   const search = request.nextUrl.search;
   const targetUrl = `${API_URL}/${targetPath}${search}`;
 
+  // Auth endpoints answer with raw tokens, which must not reach the browser.
+  // They have their own handlers under /api/auth.
+  if (/\/auth(\/|$)/i.test(new URL(targetUrl).pathname)) {
+    return NextResponse.json({ message: "Not found" }, { status: 404 });
+  }
+
   let accessToken = request.cookies.get("unified_access_token")?.value;
   const refreshToken = request.cookies.get("unified_refresh_token")?.value;
 

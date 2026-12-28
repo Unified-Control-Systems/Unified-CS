@@ -19,6 +19,7 @@ import {
   ChevronDown,
   Command,
   Settings,
+  ShieldCheck,
   LogOut,
   Check,
   LoaderCircle,
@@ -503,6 +504,18 @@ export function Topbar({
               >
                 <Settings size={16} />
                 Account settings
+              </button>
+
+              <button
+                type="button"
+                className="popover-action"
+                onClick={() => {
+                  setProfileOpen(false);
+                  router.push("/account/security");
+                }}
+              >
+                <ShieldCheck size={16} />
+                Account security
               </button>
 
               {logoutError && (

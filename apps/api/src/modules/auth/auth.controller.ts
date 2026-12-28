@@ -16,6 +16,7 @@ import {
   AuthenticatedUser,
   JwtAuthGuard,
 } from './guards/jwt-auth.guard.js';
+import { getRequestContext } from './request-context.js';
 
 interface AuthenticatedRequest extends Request {
   user: AuthenticatedUser;
@@ -28,20 +29,24 @@ export class AuthController {
   ) {}
 
   @Post('login')
-  async login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  async login(@Body() loginDto: LoginDto, @Req() request: Request) {
+    return this.authService.login(loginDto, getRequestContext(request));
   }
 
   @Post('refresh')
   async refresh(
     @Body() refreshTokenDto: RefreshTokenDto,
+    @Req() request: Request,
   ) {
-    return this.authService.refresh(refreshTokenDto);
+    return this.authService.refresh(
+      refreshTokenDto,
+      getRequestContext(request),
+    );
   }
 
   @Post('logout')
-  async logout(@Body() logoutDto: LogoutDto) {
-    return this.authService.logout(logoutDto);
+  async logout(@Body() logoutDto: LogoutDto, @Req() request: Request) {
+    return this.authService.logout(logoutDto, getRequestContext(request));
   }
 
   @Get('me')

@@ -21,6 +21,7 @@ describe('JwtAuthGuard', () => {
   const payload: AuthenticatedUser = {
     sub: 'user-1',
     organizationId: 'org-1',
+    sid: 'session-1',
   };
 
   const createContext = (authorization?: string) => {
@@ -97,6 +98,21 @@ describe('JwtAuthGuard', () => {
     expect(prisma.user.findFirst).not.toHaveBeenCalled();
   });
 
+  it('should reject a token that is not bound to a session', async () => {
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'user-1',
+      organizationId: 'org-1',
+    });
+
+    const context = createContext('Bearer valid-token');
+
+    await expect(
+      guard.canActivate(context as never),
+    ).rejects.toThrow('Invalid authentication identity');
+
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+  });
+
   it('should accept a valid token for an active user and organization', async () => {
     jwtService.verifyAsync.mockResolvedValue(payload);
 
@@ -119,6 +135,13 @@ describe('JwtAuthGuard', () => {
         status: 'ACTIVE',
         organization: {
           isActive: true,
+        },
+        sessions: {
+          some: {
+            familyId: 'session-1',
+            revokedAt: null,
+            expiresAt: { gt: expect.any(Date) },
+          },
         },
       },
       select: {

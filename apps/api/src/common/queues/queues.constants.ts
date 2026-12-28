@@ -2,6 +2,7 @@ export const QUEUE_NAMES = {
   SYSTEM: 'system',
   NOTIFICATIONS: 'notifications',
   AUDIT: 'audit',
+  AUTH_MAIL: 'auth-mail',
 } as const;
 
 export const SYSTEM_JOBS = {
@@ -15,4 +16,8 @@ export const NOTIFICATION_JOBS = {
 
 export const AUDIT_JOBS = {
   RECORD_EVENT: 'audit.record-event',
+} as const;
+
+export const AUTH_MAIL_JOBS = {
+  SEND_LINK: 'auth-mail.send-link',
 } as const;
