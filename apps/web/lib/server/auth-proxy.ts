@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { forwardedFor } from "@/lib/forwarded-for";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -38,14 +39,12 @@ export function clearAuthCookies(response: NextResponse) {
  * The API ignores X-Forwarded-For unless its TRUST_PROXY setting allows it.
  */
 export function clientHeaders(request: NextRequest): Record<string, string> {
-  const headers: Record<string, string> = {};
   const userAgent = request.headers.get("user-agent");
-  const forwardedFor = request.headers.get("x-forwarded-for");
 
-  if (userAgent) headers["User-Agent"] = userAgent;
-  if (forwardedFor) headers["X-Forwarded-For"] = forwardedFor;
-
-  return headers;
+  return {
+    ...forwardedFor(request),
+    ...(userAgent ? { "User-Agent": userAgent } : {}),
+  };
 }
 
 async function toResponse(apiResponse: Response) {
@@ -129,6 +128,12 @@ export async function proxyAuthenticatedAuth(
       if (refreshResponse.ok) {
         refreshed = (await refreshResponse.json()) as AuthTokens;
         apiResponse = await send(refreshed.accessToken);
+      } else if (refreshResponse.status !== 401) {
+        // Temporary failure such as 429: do not make it look like a sign-out.
+        return failure(
+          refreshResponse.status,
+          "Unable to refresh session. Please try again shortly.",
+        );
       }
     }
 

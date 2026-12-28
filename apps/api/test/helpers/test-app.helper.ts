@@ -35,10 +35,15 @@ export async function createIntegrationTestApp(): Promise<IntegrationTestContext
 
   await app.init();
 
+  // Failed logins of an earlier run must not count against this one.
+  const redis = app.get(RedisService);
+  const rateLimitKeys = await redis.getClient().keys('rate-limit:*');
+  if (rateLimitKeys.length > 0) await redis.getClient().del(rateLimitKeys);
+
   return {
     app,
     prisma: app.get(PrismaService),
-    redis: app.get(RedisService),
+    redis,
     queues: app.get(QueuesService),
   };
 }

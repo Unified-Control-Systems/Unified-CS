@@ -11,6 +11,14 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { RateLimit } from '../../common/rate-limit/rate-limit.decorator.js';
+import {
+  CHANGE_PASSWORD_RATE_LIMITS,
+  FORGOT_PASSWORD_RATE_LIMITS,
+  ONE_TIME_TOKEN_RATE_LIMITS,
+  REGISTER_RATE_LIMITS,
+  RESEND_VERIFICATION_RATE_LIMITS,
+} from './auth.rate-limits.js';
 import { AccountService } from './account.service.js';
 import { AccountIdentifierDto } from './dto/account-identifier.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
@@ -32,17 +40,20 @@ export class AccountController {
   ) {}
 
   @Post('register')
+  @RateLimit(...REGISTER_RATE_LIMITS)
   register(@Body() dto: RegisterDto, @Req() request: Request) {
     return this.accounts.register(dto, getRequestContext(request));
   }
 
   @Post('verify-email')
+  @RateLimit(...ONE_TIME_TOKEN_RATE_LIMITS)
   @HttpCode(200)
   verifyEmail(@Body() dto: VerifyEmailDto, @Req() request: Request) {
     return this.accounts.verifyEmail(dto, getRequestContext(request));
   }
 
   @Post('resend-verification')
+  @RateLimit(...RESEND_VERIFICATION_RATE_LIMITS)
   @HttpCode(202)
   resendVerification(
     @Body() dto: AccountIdentifierDto,
@@ -52,12 +63,14 @@ export class AccountController {
   }
 
   @Post('forgot-password')
+  @RateLimit(...FORGOT_PASSWORD_RATE_LIMITS)
   @HttpCode(202)
   forgotPassword(@Body() dto: AccountIdentifierDto, @Req() request: Request) {
     return this.accounts.forgotPassword(dto, getRequestContext(request));
   }
 
   @Post('reset-password')
+  @RateLimit(...ONE_TIME_TOKEN_RATE_LIMITS)
   @HttpCode(200)
   resetPassword(@Body() dto: ResetPasswordDto, @Req() request: Request) {
     return this.accounts.resetPassword(dto, getRequestContext(request));
@@ -65,6 +78,8 @@ export class AccountController {
 
   @Post('change-password')
   @HttpCode(200)
+  // Decorators apply bottom-up: JwtAuthGuard identifies the user first.
+  @RateLimit(...CHANGE_PASSWORD_RATE_LIMITS)
   @UseGuards(JwtAuthGuard)
   changePassword(
     @Body() dto: ChangePasswordDto,

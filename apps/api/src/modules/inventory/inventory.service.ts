@@ -10,6 +10,7 @@ import {
   StockTransferStatus,
 } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
+import { lockTenantRow } from '../../common/database/row-lock.js';
 import {
   CreateCategoryDto,
   CreateProductDto,
@@ -709,6 +710,7 @@ export class InventoryService {
 
   async completeTransfer(organizationId: string, userId: string, id: string) {
     return this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'StockTransfer', organizationId, id);
       const transfer = await tx.stockTransfer.findFirst({
         where: { id, organizationId },
         include: { items: true },
@@ -726,6 +728,15 @@ export class InventoryService {
           `Cannot complete transfer in ${transfer.status} state`,
         );
       }
+
+      await this.stockLedger.lockStocks(
+        tx,
+        organizationId,
+        transfer.items.flatMap(({ productId }) => [
+          { productId, warehouseId: transfer.fromWarehouseId },
+          { productId, warehouseId: transfer.toWarehouseId },
+        ]),
+      );
 
       for (const item of transfer.items) {
         await this.stockLedger.applyOnHandDelta(tx, {
@@ -786,22 +797,25 @@ export class InventoryService {
   }
 
   async cancelTransfer(organizationId: string, id: string) {
-    const transfer = await this.prisma.stockTransfer.findFirst({
-      where: { id, organizationId },
-    });
-    if (!transfer) {
-      throw new NotFoundException('Stock transfer not found');
-    }
-    if (transfer.status === StockTransferStatus.COMPLETED) {
-      throw new BadRequestException('Cannot cancel a completed transfer');
-    }
-    if (transfer.status === StockTransferStatus.CANCELLED) {
-      return transfer;
-    }
+    return this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'StockTransfer', organizationId, id);
+      const transfer = await tx.stockTransfer.findFirst({
+        where: { id, organizationId },
+      });
+      if (!transfer) {
+        throw new NotFoundException('Stock transfer not found');
+      }
+      if (transfer.status === StockTransferStatus.COMPLETED) {
+        throw new BadRequestException('Cannot cancel a completed transfer');
+      }
+      if (transfer.status === StockTransferStatus.CANCELLED) {
+        return transfer;
+      }
 
-    return this.prisma.stockTransfer.update({
-      where: { id: transfer.id },
-      data: { status: StockTransferStatus.CANCELLED },
+      return tx.stockTransfer.update({
+        where: { id: transfer.id },
+        data: { status: StockTransferStatus.CANCELLED },
+      });
     });
   }
 }

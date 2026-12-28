@@ -72,7 +72,8 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
-      TRUST_PROXY: ${TRUST_PROXY:-}
+      # The web container is on the private Docker network and forwards client IPs.
+      TRUST_PROXY: ${TRUST_PROXY:-uniquelocal}
     ports:
       - "${API_PORT:-4000}:4000"
     volumes:

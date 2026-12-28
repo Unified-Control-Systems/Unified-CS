@@ -8,12 +8,14 @@ import {
 
 import {
   PaymentMethod,
+  Prisma,
   PurchaseOrderStatus,
   PurchaseRequestStatus,
   StockMovementType,
   SupplierInvoiceStatus,
 } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
+import { lockTenantRow } from '../../common/database/row-lock.js';
 import { QueuesService } from '../../common/queues/queues.service.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
 import {
@@ -65,8 +67,12 @@ export class PurchasingService {
       .catch(() => undefined);
   }
 
-  private async assertSupplierInOrg(organizationId: string, supplierId: string) {
-    const supplier = await this.prisma.supplier.findFirst({
+  private async assertSupplierInOrg(
+    organizationId: string,
+    supplierId: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const supplier = await client.supplier.findFirst({
       where: { id: supplierId, organizationId },
     });
     if (!supplier) throw new NotFoundException('Supplier not found');
@@ -358,40 +364,46 @@ export class PurchasingService {
   }
 
   async sendOrder(organizationId: string, id: string) {
-    const order = await this.prisma.purchaseOrder.findFirst({
-      where: { id, organizationId },
-    });
-    if (!order) throw new NotFoundException('Purchase order not found');
-    if (order.status !== PurchaseOrderStatus.DRAFT) {
-      throw new BadRequestException(
-        `Only DRAFT purchase orders can be sent (current: ${order.status})`,
-      );
-    }
+    return this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'PurchaseOrder', organizationId, id);
+      const order = await tx.purchaseOrder.findFirst({
+        where: { id, organizationId },
+      });
+      if (!order) throw new NotFoundException('Purchase order not found');
+      if (order.status !== PurchaseOrderStatus.DRAFT) {
+        throw new BadRequestException(
+          `Only DRAFT purchase orders can be sent (current: ${order.status})`,
+        );
+      }
 
-    return this.prisma.purchaseOrder.update({
-      where: { id },
-      data: { status: PurchaseOrderStatus.SENT },
+      return tx.purchaseOrder.update({
+        where: { id },
+        data: { status: PurchaseOrderStatus.SENT },
+      });
     });
   }
 
   async cancelOrder(organizationId: string, id: string) {
-    const order = await this.prisma.purchaseOrder.findFirst({
-      where: { id, organizationId },
-    });
-    if (!order) throw new NotFoundException('Purchase order not found');
-    if (
-      order.status === PurchaseOrderStatus.PARTIALLY_RECEIVED ||
-      order.status === PurchaseOrderStatus.RECEIVED ||
-      order.status === PurchaseOrderStatus.CANCELLED
-    ) {
-      throw new BadRequestException(
-        `Cannot cancel purchase order in ${order.status} status`,
-      );
-    }
+    return this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'PurchaseOrder', organizationId, id);
+      const order = await tx.purchaseOrder.findFirst({
+        where: { id, organizationId },
+      });
+      if (!order) throw new NotFoundException('Purchase order not found');
+      if (
+        order.status === PurchaseOrderStatus.PARTIALLY_RECEIVED ||
+        order.status === PurchaseOrderStatus.RECEIVED ||
+        order.status === PurchaseOrderStatus.CANCELLED
+      ) {
+        throw new BadRequestException(
+          `Cannot cancel purchase order in ${order.status} status`,
+        );
+      }
 
-    return this.prisma.purchaseOrder.update({
-      where: { id },
-      data: { status: PurchaseOrderStatus.CANCELLED },
+      return tx.purchaseOrder.update({
+        where: { id },
+        data: { status: PurchaseOrderStatus.CANCELLED },
+      });
     });
   }
 
@@ -428,6 +440,12 @@ export class PurchasingService {
     dto: CreateGoodsReceiptDto,
   ) {
     const receipt = await this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(
+        tx,
+        'PurchaseOrder',
+        organizationId,
+        dto.purchaseOrderId,
+      );
       const po = await tx.purchaseOrder.findFirst({
         where: { id: dto.purchaseOrderId, organizationId },
         include: { items: true },
@@ -497,6 +515,15 @@ export class PurchasingService {
           },
         },
       });
+
+      await this.stockLedger.lockStocks(
+        tx,
+        organizationId,
+        dto.items.map((line) => ({
+          productId: poItemMap.get(line.purchaseOrderItemId)!.productId,
+          warehouseId: po.warehouseId,
+        })),
+      );
 
       for (const line of dto.items) {
         const poItem = poItemMap.get(line.purchaseOrderItemId)!;
@@ -590,84 +617,128 @@ export class PurchasingService {
     userId: string,
     dto: CreateSupplierInvoiceDto,
   ) {
-    let supplierId = dto.supplierId;
-    let subtotal = dto.subtotal ?? 0;
-    let taxAmount = dto.taxAmount ?? 0;
+    const invoice = this.prisma.$transaction(async (tx) => {
+      let supplierId = dto.supplierId;
+      let subtotal = dto.subtotal ?? 0;
+      let taxAmount = dto.taxAmount ?? 0;
+      let unbilledAmount: number | undefined;
 
-    if (dto.purchaseOrderId) {
-      const po = await this.prisma.purchaseOrder.findFirst({
-        where: { id: dto.purchaseOrderId, organizationId },
-      });
-      if (!po) throw new NotFoundException('Purchase order not found');
-      if (po.status === PurchaseOrderStatus.CANCELLED) {
+      if (dto.purchaseOrderId) {
+        // Locking the order serializes concurrent bills against it.
+        await lockTenantRow(
+          tx,
+          'PurchaseOrder',
+          organizationId,
+          dto.purchaseOrderId,
+        );
+        const po = await tx.purchaseOrder.findFirst({
+          where: { id: dto.purchaseOrderId, organizationId },
+        });
+        if (!po) throw new NotFoundException('Purchase order not found');
+        if (
+          po.status === PurchaseOrderStatus.DRAFT ||
+          po.status === PurchaseOrderStatus.CANCELLED
+        ) {
+          throw new BadRequestException(
+            `Cannot create supplier invoice for a purchase order in ${po.status} status`,
+          );
+        }
+
+        const billed = await tx.supplierInvoice.aggregate({
+          where: {
+            organizationId,
+            purchaseOrderId: po.id,
+            status: { not: SupplierInvoiceStatus.VOID },
+          },
+          _sum: { totalAmount: true },
+        });
+        unbilledAmount = roundMoney(
+          Number(po.totalAmount) - Number(billed._sum.totalAmount ?? 0),
+        );
+
+        supplierId = po.supplierId;
+        if (dto.subtotal === undefined) subtotal = Number(po.subtotal);
+        if (dto.taxAmount === undefined) taxAmount = Number(po.taxAmount);
+      }
+
+      if (!supplierId) {
         throw new BadRequestException(
-          'Cannot create supplier invoice for a cancelled purchase order',
+          'Either purchaseOrderId or supplierId must be provided',
         );
       }
-      supplierId = po.supplierId;
-      if (dto.subtotal === undefined) subtotal = Number(po.subtotal);
-      if (dto.taxAmount === undefined) taxAmount = Number(po.taxAmount);
-    }
 
-    if (!supplierId) {
-      throw new BadRequestException(
-        'Either purchaseOrderId or supplierId must be provided',
-      );
-    }
+      await this.assertSupplierInOrg(organizationId, supplierId, tx);
 
-    await this.assertSupplierInOrg(organizationId, supplierId);
+      const roundedSubtotal = roundMoney(subtotal);
+      const roundedTax = roundMoney(taxAmount);
+      const totalAmount = roundMoney(roundedSubtotal + roundedTax);
 
-    const roundedSubtotal = roundMoney(subtotal);
-    const roundedTax = roundMoney(taxAmount);
-    const totalAmount = roundMoney(roundedSubtotal + roundedTax);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Invoice total amount must be positive');
+      }
 
-    if (totalAmount <= 0) {
-      throw new BadRequestException('Invoice total amount must be positive');
-    }
+      // Suppliers may bill an order in parts, but never for more than its total.
+      if (unbilledAmount !== undefined && totalAmount > unbilledAmount) {
+        throw new ConflictException(
+          `Supplier invoice exceeds the unbilled amount of this purchase order (${Math.max(unbilledAmount, 0)})`,
+        );
+      }
 
-    const invoiceNumber =
-      dto.invoiceNumber?.trim().toUpperCase() || generateDocNumber('SINV');
+      const invoiceNumber =
+        dto.invoiceNumber?.trim().toUpperCase() || generateDocNumber('SINV');
 
-    const duplicate = await this.prisma.supplierInvoice.findUnique({
-      where: { organizationId_invoiceNumber: { organizationId, invoiceNumber } },
+      const duplicate = await tx.supplierInvoice.findUnique({
+        where: { organizationId_invoiceNumber: { organizationId, invoiceNumber } },
+      });
+      if (duplicate) {
+        throw new ConflictException(
+          `Supplier invoice ${invoiceNumber} already exists`,
+        );
+      }
+
+      const invoice = await tx.supplierInvoice.create({
+        data: {
+          organizationId,
+          invoiceNumber,
+          supplierId,
+          purchaseOrderId: dto.purchaseOrderId,
+          dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
+          subtotal: roundedSubtotal,
+          taxAmount: roundedTax,
+          totalAmount,
+          paidAmount: 0,
+          notes: dto.notes?.trim(),
+        },
+        include: {
+          supplier: { select: { id: true, code: true, name: true } },
+          purchaseOrder: { select: { id: true, poNumber: true } },
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SUPPLIER_INVOICE_CREATED',
+          entity: 'SupplierInvoice',
+          entityId: invoice.id,
+          metadata: { invoiceNumber, totalAmount },
+        },
+      });
+
+      return invoice;
     });
-    if (duplicate) {
-      throw new ConflictException(
-        `Supplier invoice ${invoiceNumber} already exists`,
-      );
-    }
 
-    const invoice = await this.prisma.supplierInvoice.create({
-      data: {
-        organizationId,
-        invoiceNumber,
-        supplierId,
-        purchaseOrderId: dto.purchaseOrderId,
-        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
-        subtotal: roundedSubtotal,
-        taxAmount: roundedTax,
-        totalAmount,
-        paidAmount: 0,
-        notes: dto.notes?.trim(),
-      },
-      include: {
-        supplier: { select: { id: true, code: true, name: true } },
-        purchaseOrder: { select: { id: true, poNumber: true } },
-      },
+    return invoice.catch((error: unknown) => {
+      // Two concurrent bills with the same number both pass the check above.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('Supplier invoice number already exists');
+      }
+      throw error;
     });
-
-    await this.prisma.auditLog.create({
-      data: {
-        organizationId,
-        userId,
-        action: 'SUPPLIER_INVOICE_CREATED',
-        entity: 'SupplierInvoice',
-        entityId: invoice.id,
-        metadata: { invoiceNumber, totalAmount },
-      },
-    });
-
-    return invoice;
   }
 
   async recordPayment(
@@ -677,6 +748,7 @@ export class PurchasingService {
     dto: RecordSupplierPaymentDto,
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'SupplierInvoice', organizationId, invoiceId);
       const invoice = await tx.supplierInvoice.findFirst({
         where: { id: invoiceId, organizationId },
       });
@@ -692,7 +764,11 @@ export class PurchasingService {
       }
 
       const amount = roundMoney(dto.amount);
-      const currentPaid = Number(invoice.paidAmount);
+      const recorded = await tx.supplierPayment.aggregate({
+        where: { supplierInvoiceId: invoice.id, organizationId },
+        _sum: { amount: true },
+      });
+      const currentPaid = Number(recorded._sum.amount ?? 0);
       const total = Number(invoice.totalAmount);
       const nextPaid = roundMoney(currentPaid + amount);
 

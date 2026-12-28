@@ -12,6 +12,7 @@ describe('InventoryService', () => {
   const prodId = '55555555-5555-5555-5555-555555555555';
 
   const mockTx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     stockAdjustment: { create: vi.fn() },
     stockTransfer: { findFirst: vi.fn(), update: vi.fn() },
     warehouse: { updateMany: vi.fn(), create: vi.fn(), update: vi.fn() },
@@ -28,6 +29,7 @@ describe('InventoryService', () => {
   };
 
   const mockLedger = {
+    lockStocks: vi.fn(),
     applyOnHandDelta: vi.fn(),
   };
 

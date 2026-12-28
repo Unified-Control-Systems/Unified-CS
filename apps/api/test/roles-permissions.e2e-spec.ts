@@ -112,9 +112,13 @@ describe('Roles & permissions administration (e2e)', () => {
       ({ roleId }) => roleId,
     );
 
+  // Signing in is audited too; these tests are about role administration.
   const auditOf = (organizationId: string) =>
     ctx.prisma.auditLog.findMany({
-      where: { organizationId },
+      where: {
+        organizationId,
+        NOT: { action: { startsWith: 'AUTH_' } },
+      },
       orderBy: { createdAt: 'asc' },
     });
 

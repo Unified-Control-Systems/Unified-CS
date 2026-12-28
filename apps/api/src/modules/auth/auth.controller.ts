@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { RateLimit } from '../../common/rate-limit/rate-limit.decorator.js';
+import { LOGIN_RATE_LIMITS, REFRESH_RATE_LIMITS } from './auth.rate-limits.js';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { LogoutDto } from './dto/logout.dto.js';
@@ -29,11 +31,13 @@ export class AuthController {
   ) {}
 
   @Post('login')
+  @RateLimit(...LOGIN_RATE_LIMITS)
   async login(@Body() loginDto: LoginDto, @Req() request: Request) {
     return this.authService.login(loginDto, getRequestContext(request));
   }
 
   @Post('refresh')
+  @RateLimit(...REFRESH_RATE_LIMITS)
   async refresh(
     @Body() refreshTokenDto: RefreshTokenDto,
     @Req() request: Request,

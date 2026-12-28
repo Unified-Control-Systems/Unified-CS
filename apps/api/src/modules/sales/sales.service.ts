@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   Optional,
@@ -7,12 +8,14 @@ import {
 
 import {
   PaymentMethod,
+  Prisma,
   QuotationStatus,
   SalesInvoiceStatus,
   SalesOrderStatus,
   StockReservationStatus,
 } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
+import { lockTenantRow } from '../../common/database/row-lock.js';
 import { QueuesService } from '../../common/queues/queues.service.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
 import {
@@ -65,8 +68,12 @@ export class SalesService {
       .catch(() => undefined);
   }
 
-  private async assertCustomerInOrg(organizationId: string, customerId: string) {
-    const customer = await this.prisma.customer.findFirst({
+  private async assertCustomerInOrg(
+    organizationId: string,
+    customerId: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const customer = await client.customer.findFirst({
       where: { id: customerId, organizationId },
     });
     if (!customer) throw new NotFoundException('Customer not found');
@@ -392,6 +399,7 @@ export class SalesService {
 
   async confirmSalesOrder(organizationId: string, userId: string, id: string) {
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'SalesOrder', organizationId, id);
       const order = await tx.salesOrder.findFirst({
         where: { id, organizationId },
         include: { items: true },
@@ -403,6 +411,15 @@ export class SalesService {
           `Only DRAFT sales orders can be confirmed (current: ${order.status})`,
         );
       }
+
+      await this.stockLedger.lockStocks(
+        tx,
+        organizationId,
+        order.items.map(({ productId }) => ({
+          productId,
+          warehouseId: order.warehouseId,
+        })),
+      );
 
       for (const item of order.items) {
         await this.stockLedger.reserveStock(tx, {
@@ -475,6 +492,7 @@ export class SalesService {
 
   async fulfillSalesOrder(organizationId: string, userId: string, id: string) {
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'SalesOrder', organizationId, id);
       const order = await tx.salesOrder.findFirst({
         where: { id, organizationId },
         include: { reservations: true },
@@ -490,6 +508,8 @@ export class SalesService {
       const activeReservations = order.reservations.filter(
         (res) => res.status === StockReservationStatus.ACTIVE,
       );
+
+      await this.stockLedger.lockStocks(tx, organizationId, activeReservations);
 
       for (const reservation of activeReservations) {
         await this.stockLedger.fulfillReservation(tx, {
@@ -555,6 +575,7 @@ export class SalesService {
 
   async cancelSalesOrder(organizationId: string, userId: string, id: string) {
     return this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'SalesOrder', organizationId, id);
       const order = await tx.salesOrder.findFirst({
         where: { id, organizationId },
         include: { reservations: true },
@@ -573,6 +594,12 @@ export class SalesService {
       if (order.status === SalesOrderStatus.CONFIRMED) {
         const activeReservations = order.reservations.filter(
           (res) => res.status === StockReservationStatus.ACTIVE,
+        );
+
+        await this.stockLedger.lockStocks(
+          tx,
+          organizationId,
+          activeReservations,
         );
 
         for (const reservation of activeReservations) {
@@ -624,74 +651,98 @@ export class SalesService {
     userId: string,
     dto: CreateSalesInvoiceDto,
   ) {
-    let customerId = dto.customerId;
-    let subtotal = dto.subtotal ?? 0;
-    let taxAmount = dto.taxAmount ?? 0;
+    return this.prisma.$transaction(async (tx) => {
+      let customerId = dto.customerId;
+      let subtotal = dto.subtotal ?? 0;
+      let taxAmount = dto.taxAmount ?? 0;
 
-    if (dto.salesOrderId) {
-      const order = await this.prisma.salesOrder.findFirst({
-        where: { id: dto.salesOrderId, organizationId },
-      });
-      if (!order) throw new NotFoundException('Sales order not found');
-      if (order.status === SalesOrderStatus.CANCELLED) {
-        throw new BadRequestException('Cannot invoice a cancelled sales order');
+      if (dto.salesOrderId) {
+        // Locking the order serializes concurrent invoices against it.
+        await lockTenantRow(tx, 'SalesOrder', organizationId, dto.salesOrderId);
+        const order = await tx.salesOrder.findFirst({
+          where: { id: dto.salesOrderId, organizationId },
+        });
+        if (!order) throw new NotFoundException('Sales order not found');
+        if (
+          order.status === SalesOrderStatus.DRAFT ||
+          order.status === SalesOrderStatus.CANCELLED
+        ) {
+          throw new BadRequestException(
+            `Cannot invoice a sales order in ${order.status} status`,
+          );
+        }
+
+        const existing = await tx.salesInvoice.findFirst({
+          where: {
+            organizationId,
+            salesOrderId: order.id,
+            status: { not: SalesInvoiceStatus.VOID },
+          },
+          select: { invoiceNumber: true },
+        });
+        if (existing) {
+          throw new ConflictException(
+            `Sales order ${order.orderNumber} is already invoiced (${existing.invoiceNumber})`,
+          );
+        }
+
+        customerId = order.customerId;
+        if (dto.subtotal === undefined) subtotal = Number(order.subtotal);
+        if (dto.taxAmount === undefined) taxAmount = Number(order.taxAmount);
       }
-      customerId = order.customerId;
-      if (dto.subtotal === undefined) subtotal = Number(order.subtotal);
-      if (dto.taxAmount === undefined) taxAmount = Number(order.taxAmount);
-    }
 
-    if (!customerId) {
-      throw new BadRequestException(
-        'Either salesOrderId or customerId must be provided',
-      );
-    }
+      if (!customerId) {
+        throw new BadRequestException(
+          'Either salesOrderId or customerId must be provided',
+        );
+      }
 
-    await this.assertCustomerInOrg(organizationId, customerId);
+      await this.assertCustomerInOrg(organizationId, customerId, tx);
 
-    const roundedSubtotal = roundMoney(subtotal);
-    const roundedTax = roundMoney(taxAmount);
-    const totalAmount = roundMoney(roundedSubtotal + roundedTax);
+      const roundedSubtotal = roundMoney(subtotal);
+      const roundedTax = roundMoney(taxAmount);
+      const totalAmount = roundMoney(roundedSubtotal + roundedTax);
 
-    if (totalAmount <= 0) {
-      throw new BadRequestException('Invoice total amount must be positive');
-    }
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Invoice total amount must be positive');
+      }
 
-    const invoice = await this.prisma.salesInvoice.create({
-      data: {
-        organizationId,
-        invoiceNumber: generateDocumentNumber('INV'),
-        salesOrderId: dto.salesOrderId,
-        customerId,
-        status: dto.status ?? SalesInvoiceStatus.ISSUED,
-        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
-        subtotal: roundedSubtotal,
-        taxAmount: roundedTax,
-        totalAmount,
-        paidAmount: 0,
-        notes: dto.notes?.trim(),
-      },
-      include: {
-        customer: { select: { id: true, name: true } },
-        salesOrder: { select: { id: true, orderNumber: true } },
-      },
-    });
-
-    await this.prisma.auditLog.create({
-      data: {
-        organizationId,
-        userId,
-        action: 'SALES_INVOICE_CREATED',
-        entity: 'SalesInvoice',
-        entityId: invoice.id,
-        metadata: {
-          invoiceNumber: invoice.invoiceNumber,
+      const invoice = await tx.salesInvoice.create({
+        data: {
+          organizationId,
+          invoiceNumber: generateDocumentNumber('INV'),
+          salesOrderId: dto.salesOrderId,
+          customerId,
+          status: dto.status ?? SalesInvoiceStatus.ISSUED,
+          dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
+          subtotal: roundedSubtotal,
+          taxAmount: roundedTax,
           totalAmount,
+          paidAmount: 0,
+          notes: dto.notes?.trim(),
         },
-      },
-    });
+        include: {
+          customer: { select: { id: true, name: true } },
+          salesOrder: { select: { id: true, orderNumber: true } },
+        },
+      });
 
-    return invoice;
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SALES_INVOICE_CREATED',
+          entity: 'SalesInvoice',
+          entityId: invoice.id,
+          metadata: {
+            invoiceNumber: invoice.invoiceNumber,
+            totalAmount,
+          },
+        },
+      });
+
+      return invoice;
+    });
   }
 
   async recordPayment(
@@ -701,6 +752,7 @@ export class SalesService {
     dto: RecordCustomerPaymentDto,
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'SalesInvoice', organizationId, invoiceId);
       const invoice = await tx.salesInvoice.findFirst({
         where: { id: invoiceId, organizationId },
       });
@@ -716,7 +768,11 @@ export class SalesService {
       }
 
       const amount = roundMoney(dto.amount);
-      const currentPaid = Number(invoice.paidAmount);
+      const recorded = await tx.customerPayment.aggregate({
+        where: { invoiceId: invoice.id, organizationId },
+        _sum: { amount: true },
+      });
+      const currentPaid = Number(recorded._sum.amount ?? 0);
       const total = Number(invoice.totalAmount);
       const nextPaid = roundMoney(currentPaid + amount);
 

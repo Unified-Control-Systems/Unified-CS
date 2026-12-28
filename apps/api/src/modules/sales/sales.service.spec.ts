@@ -16,10 +16,11 @@ describe('SalesService', () => {
   const productId = '55555555-5555-5555-5555-555555555555';
 
   const mockTx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     salesOrder: { findFirst: vi.fn(), update: vi.fn(), create: vi.fn() },
     stockReservation: { create: vi.fn(), update: vi.fn() },
     salesInvoice: { findFirst: vi.fn(), update: vi.fn() },
-    customerPayment: { create: vi.fn() },
+    customerPayment: { create: vi.fn(), aggregate: vi.fn() },
     auditLog: { create: vi.fn() },
   };
 
@@ -33,6 +34,7 @@ describe('SalesService', () => {
   };
 
   const mockStockLedger = {
+    lockStocks: vi.fn(),
     reserveStock: vi.fn(),
     releaseReservation: vi.fn(),
     fulfillReservation: vi.fn(),
@@ -119,6 +121,9 @@ describe('SalesService', () => {
       paidAmount: 200,
       status: SalesInvoiceStatus.PARTIALLY_PAID,
     });
+    mockTx.customerPayment.aggregate.mockResolvedValueOnce({
+      _sum: { amount: 200 },
+    });
     mockTx.customerPayment.create.mockResolvedValueOnce({ id: 'pay-1' });
     mockTx.salesInvoice.update.mockResolvedValueOnce({
       id: 'inv-1',
@@ -138,6 +143,9 @@ describe('SalesService', () => {
       totalAmount: 1000,
       paidAmount: 600,
       status: SalesInvoiceStatus.PARTIALLY_PAID,
+    });
+    mockTx.customerPayment.aggregate.mockResolvedValueOnce({
+      _sum: { amount: 600 },
     });
 
     await expect(

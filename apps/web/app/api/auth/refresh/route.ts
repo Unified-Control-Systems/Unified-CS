@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { forwardedFor } from "@/lib/forwarded-for";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
 export async function POST(request: NextRequest) {
@@ -26,6 +28,7 @@ export async function POST(request: NextRequest) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        ...forwardedFor(request),
       },
       body: JSON.stringify({ refreshToken }),
       cache: "no-store",
@@ -38,8 +41,11 @@ export async function POST(request: NextRequest) {
         status: apiResponse.status,
       });
 
-      response.cookies.delete("unified_access_token");
-      response.cookies.delete("unified_refresh_token");
+      // Keep the session on temporary failures such as 429 or 5xx.
+      if (apiResponse.status === 401) {
+        response.cookies.delete("unified_access_token");
+        response.cookies.delete("unified_refresh_token");
+      }
 
       return response;
     }
