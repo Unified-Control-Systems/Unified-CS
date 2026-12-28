@@ -115,8 +115,13 @@ export class DashboardService {
         where: { organizationId },
       }),
 
+      // Sign-in events are frequent and would push business activity out of
+      // this short list.
       this.prisma.auditLog.findMany({
-        where: { organizationId },
+        where: {
+          organizationId,
+          NOT: { action: { startsWith: 'AUTH_' } },
+        },
         orderBy: { createdAt: 'desc' },
         take: 8,
         select: {

@@ -13,6 +13,11 @@ enum UserStatus {
   INVITED
 }
 
+enum OneTimeTokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
 enum NotificationType {
   INFO
   SUCCESS
@@ -233,6 +238,10 @@ model User {
   isActive       Boolean    @default(true)
   lastLoginAt    DateTime?
 
+  /// When the user proved control of the mailbox. Informational: sign-in is
+  /// decided by `status`, so accounts that predate verification keep working.
+  emailVerifiedAt DateTime?
+
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   branchId String? @db.Uuid
@@ -243,6 +252,7 @@ model User {
 
   roles         UserRole[]
   sessions      Session[]
+  oneTimeTokens OneTimeToken[]
   auditLogs     AuditLog[]
   notifications Notification[]
   uploadedFiles File[]
@@ -276,14 +286,21 @@ model User {
   @@index([departmentId])
 }
 
+/// One row per issued refresh token. Rotation revokes a row and adds another
+/// with the same familyId, so familyId identifies the sign-in ("session") and
+/// is what access tokens carry in their `sid` claim.
 model Session {
   id               String    @id @default(uuid()) @db.Uuid
+  familyId         String    @default(uuid()) @db.Uuid
   userId           String    @db.Uuid
   refreshTokenHash String
   userAgent        String?
   ipAddress        String?
   expiresAt        DateTime
   revokedAt        DateTime?
+  /// Set only when the token was exchanged for a new one. Presenting it again
+  /// later means that it was copied.
+  rotatedAt        DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -291,8 +308,27 @@ model Session {
   updatedAt DateTime @updatedAt
 
   @@index([userId])
+  @@index([familyId])
+  @@index([refreshTokenHash])
   @@index([expiresAt])
   @@index([revokedAt])
+}
+
+/// Emailed single-use tokens. Only the SHA-256 hash is stored. The unique key
+/// allows one live token per user and purpose: issuing another replaces it.
+model OneTimeToken {
+  id        String              @id @default(uuid()) @db.Uuid
+  userId    String              @db.Uuid
+  purpose   OneTimeTokenPurpose
+  tokenHash String              @unique
+  expiresAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, purpose])
+  @@index([expiresAt])
 }
 
 model Role {

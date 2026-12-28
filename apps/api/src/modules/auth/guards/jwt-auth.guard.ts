@@ -11,6 +11,8 @@ import { PrismaService } from '../../../common/database/prisma.service.js';
 export interface AuthenticatedUser {
   sub: string;
   organizationId: string;
+  /** The session (Session.familyId) that the token was issued for. */
+  sid: string;
   iat?: number;
   exp?: number;
 }
@@ -50,14 +52,19 @@ export class JwtAuthGuard implements CanActivate {
       typeof payload.sub !== 'string' ||
       !payload.sub ||
       typeof payload.organizationId !== 'string' ||
-      !payload.organizationId
+      !payload.organizationId ||
+      typeof payload.sid !== 'string' ||
+      !payload.sid
     ) {
       throw new UnauthorizedException(
         'Invalid authentication identity',
       );
     }
 
-    // 3. Confirm that both the user and their organization are active.
+    // 3. Confirm that the user and their organization are active and that the
+    // session has not been revoked, so that both take effect at once instead
+    // of when the token expires. The session check is an indexed subquery of
+    // the lookup that was already here, not another round trip.
     // Database errors intentionally propagate instead of being
     // incorrectly reported as invalid credentials.
     const activeUser = await this.prisma.user.findFirst({
@@ -68,6 +75,13 @@ export class JwtAuthGuard implements CanActivate {
         status: 'ACTIVE',
         organization: {
           isActive: true,
+        },
+        sessions: {
+          some: {
+            familyId: payload.sid,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
         },
       },
       select: {

@@ -87,6 +87,30 @@ export function validateEnv(
     }
   }
 
+  // A missing SMTP configuration does not stop the API: MailService reports it
+  // at startup and the endpoints that need email answer 503. Settings that are
+  // present but unusable are rejected here.
+  const smtpPort = env.SMTP_PORT?.trim();
+  if (smtpPort && !(Number(smtpPort) >= 1 && Number(smtpPort) <= 65535 && Number.isInteger(Number(smtpPort)))) {
+    errors.push('SMTP_PORT must be an integer between 1 and 65535');
+  }
+  if (env.SMTP_SECURE?.trim() && !['true', 'false'].includes(env.SMTP_SECURE.trim())) {
+    errors.push('SMTP_SECURE must be either "true" or "false"');
+  }
+  if (env.SMTP_HOST?.trim() && !env.MAIL_FROM?.trim()) {
+    errors.push('MAIL_FROM is required when SMTP_HOST is set');
+  }
+  if (Boolean(env.SMTP_USER?.trim()) !== Boolean(env.SMTP_PASSWORD)) {
+    errors.push('SMTP_USER and SMTP_PASSWORD must be set together');
+  }
+
+  const webAppUrl = env.WEB_APP_URL?.trim();
+  if (webAppUrl && !isPlainHttpUrl(webAppUrl)) {
+    errors.push(
+      'WEB_APP_URL must be an http(s) URL without a query string or fragment',
+    );
+  }
+
   if (errors.length > 0) {
     throw new Error(`Invalid API environment configuration:\n- ${errors.join('\n- ')}`);
   }
@@ -98,4 +122,15 @@ export function validateEnv(
     redisConfiguredViaUrl: Boolean(redisUrl),
     warnings,
   };
+}
+
+function isPlainHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      ['http:', 'https:'].includes(url.protocol) && !url.search && !url.hash
+    );
+  } catch {
+    return false;
+  }
 }

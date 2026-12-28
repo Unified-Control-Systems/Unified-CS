@@ -25,6 +25,12 @@ describe('AuthService', () => {
       updateMany: vi.fn(),
     },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
+  };
+
+  const audit = {
+    record: vi.fn(),
+    recordIn: vi.fn(),
   };
 
   const jwtService = {
@@ -55,6 +61,9 @@ describe('AuthService', () => {
 
   const activeSession = {
     id: 'session-old',
+    familyId: 'family-1',
+    ipAddress: '203.0.113.7',
+    userAgent: 'Firefox',
     userId: activeUser.id,
     refreshTokenHash: 'old-hash',
     revokedAt: null,
@@ -74,9 +83,24 @@ describe('AuthService', () => {
       activeOrganization,
     );
 
+    prisma.$transaction.mockImplementation(
+      async (callback) => callback(prisma),
+    );
+
+    // The user row as re-read under the lock.
+    prisma.$queryRaw.mockResolvedValue([
+      {
+        passwordHash: activeUser.passwordHash,
+        status: 'ACTIVE',
+        isActive: true,
+        organizationIsActive: true,
+      },
+    ]);
+
     authService = new AuthService(
       prisma as never,
       jwtService as never,
+      audit as never,
     );
   });
 
@@ -234,6 +258,94 @@ describe('AuthService', () => {
     });
   });
 
+  describe('login: account state and audit', () => {
+    beforeEach(() => {
+      prisma.user.findFirst.mockResolvedValue(activeUser);
+      vi.mocked(bcrypt.compare).mockImplementation(async () => true);
+      jwtService.signAsync.mockResolvedValue('access-token');
+    });
+
+    it('should tell an unverified user with the right password to verify', async () => {
+      prisma.user.findFirst.mockResolvedValue({
+        ...activeUser,
+        status: 'INVITED',
+      });
+
+      await expect(authService.login(loginDto)).rejects.toMatchObject({
+        response: { code: 'EMAIL_NOT_VERIFIED' },
+      });
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it('should not reveal the unverified state without the right password', async () => {
+      prisma.user.findFirst.mockResolvedValue({
+        ...activeUser,
+        status: 'INVITED',
+      });
+      vi.mocked(bcrypt.compare).mockImplementation(async () => false);
+
+      await expect(authService.login(loginDto)).rejects.toThrow(
+        'Invalid email or password',
+      );
+    });
+
+    it('should reject when the password changes while it is being checked', async () => {
+      prisma.$queryRaw.mockResolvedValue([
+        {
+          passwordHash: 'newer-hash',
+          status: 'ACTIVE',
+          isActive: true,
+          organizationIsActive: true,
+        },
+      ]);
+
+      await expect(authService.login(loginDto)).rejects.toThrow(
+        'Invalid email or password',
+      );
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it('should bind the access token to the session it creates', async () => {
+      await authService.login(loginDto, {
+        ipAddress: '203.0.113.7',
+        userAgent: 'Firefox',
+      });
+
+      const { sid } = jwtService.signAsync.mock.calls[0][0];
+      expect(prisma.session.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          familyId: sid,
+          ipAddress: '203.0.113.7',
+          userAgent: 'Firefox',
+        }),
+      });
+      expect(audit.recordIn).toHaveBeenCalledWith(
+        prisma,
+        expect.objectContaining({
+          action: 'AUTH_LOGIN_SUCCEEDED',
+          entityId: sid,
+        }),
+      );
+    });
+
+    it('should audit a failure without the submitted password', async () => {
+      vi.mocked(bcrypt.compare).mockImplementation(async () => false);
+
+      await expect(authService.login(loginDto)).rejects.toThrow();
+
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'AUTH_LOGIN_FAILED',
+          userId: activeUser.id,
+          metadata: { reason: 'WRONG_PASSWORD' },
+        }),
+      );
+      expect(JSON.stringify(audit.record.mock.calls)).not.toContain(
+        loginDto.password,
+      );
+    });
+  });
+
   describe('refresh', () => {
     beforeEach(() => {
       prisma.session.findFirst.mockResolvedValue(activeSession);
@@ -279,6 +391,45 @@ describe('AuthService', () => {
 
       expect(prisma.session.updateMany).toHaveBeenCalled();
       expect(prisma.session.create).toHaveBeenCalled();
+    });
+
+    it('should keep the session identity across a rotation', async () => {
+      await authService.refresh({ refreshToken: 'a'.repeat(128) });
+
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ sid: 'family-1' }),
+      );
+      expect(prisma.session.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          familyId: 'family-1',
+          ipAddress: '203.0.113.7',
+          userAgent: 'Firefox',
+        }),
+      });
+    });
+
+    it('should end the session when a rotated token is presented again', async () => {
+      prisma.session.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          familyId: 'family-1',
+          userId: 'user-1',
+          user: { organizationId: 'org-1' },
+        });
+
+      await expect(
+        authService.refresh({ refreshToken: 'a'.repeat(128) }),
+      ).rejects.toThrow('Invalid or expired refresh token');
+
+      expect(prisma.session.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: 'user-1', familyId: 'family-1', revokedAt: null },
+        }),
+      );
+      expect(audit.recordIn).toHaveBeenCalledWith(
+        prisma,
+        expect.objectContaining({ action: 'AUTH_REFRESH_TOKEN_REUSED' }),
+      );
     });
 
     it('should reject an invalid refresh token', async () => {
@@ -374,6 +525,14 @@ describe('AuthService', () => {
   });
 
   describe('logout', () => {
+    beforeEach(() => {
+      prisma.session.findFirst.mockResolvedValue({
+        familyId: 'family-1',
+        userId: 'user-1',
+        user: { organizationId: 'org-1' },
+      });
+    });
+
     it('should revoke an active session', async () => {
       prisma.session.updateMany.mockResolvedValue({
         count: 1,
