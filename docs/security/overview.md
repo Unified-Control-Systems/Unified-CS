@@ -83,6 +83,8 @@ limits.
 | Wrong current password               | 10 per user in 15 minutes                                                                  |
 | Inviting users                       | 100 per user in 1 hour                                                                     |
 | Emailing invitations                 | 5 per recipient in 15 minutes; 100 per sender in 1 hour                                    |
+| Opening reports                      | 120 per user in 1 minute                                                                   |
+| Exporting reports                    | 10 per user in 1 minute                                                                    |
 
 "Address" is the client's IP address. Behind a proxy it is correct only if
 `TRUST_PROXY` names that proxy; see the [deployment guide](../deployment.md#environment-variables).
@@ -93,14 +95,16 @@ limits.
 - Files are stored under a generated name in a folder per organization, and are
   downloaded only through the API.
 - Files of employee documents also need `hr.read`.
+- In exported CSV files, text that a spreadsheet would run as a formula is made
+  harmless.
 
 ## Audit log
 
 Recorded with user, time, IP address and browser where known: sign-ins and other
 account events, changes to users, roles, branches, departments and settings,
 stock adjustments and transfers, sales and purchasing steps, finance accounts and
-transactions, and file uploads and deletions. Passwords and tokens are never recorded. No route changes or deletes
-audit entries.
+transactions, report exports, and file uploads and deletions. Passwords and
+tokens are never recorded. No route changes or deletes audit entries.
 
 HR and CRM changes, product and supplier changes, renaming the organization and
 cancelling an order are not audited yet.

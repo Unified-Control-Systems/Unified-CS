@@ -57,6 +57,7 @@ DTOs (validation) and services (rules and queries).
 | `sales`                                         | Quotations to customer payments; needs CRM and Inventory        | Yes                 |
 | `purchasing`                                    | Requests to supplier payments; needs Inventory                  | Yes                 |
 | `finance`                                       | Accounts, income, expenses, transfers, summary                  | Yes                 |
+| `reports`                                       | Read-only reports over the other modules, CSV export            |                     |
 | `files`, `notifications`, `dashboard`, `health` | Shared services                                                 |                     |
 
 ```mermaid

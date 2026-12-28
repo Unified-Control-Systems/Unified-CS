@@ -173,6 +173,38 @@ To record income, an expense or a transfer:
 A transaction cannot be changed. If it is wrong, choose **Void**, give a reason,
 and record it again. A payment from Sales or Purchasing cannot be voided.
 
+## Dashboard
+
+The dashboard opens after you sign in. It shows the figures of the areas you have
+access to: money, sales, stock, employees and requests waiting for approval. Choose
+a figure to open its area. **Show as a table** under the chart gives the exact
+amounts for each month.
+
+## Reports
+
+| Report               | What it lists                                                  |
+| -------------------- | -------------------------------------------------------------- |
+| Sales                | Sales orders                                                   |
+| Purchases            | Purchase orders                                                |
+| Inventory            | Stock in each warehouse now, valued at cost price              |
+| Employees            | The people on the HR records                                   |
+| Customers            | Customers, with what they were invoiced and have paid          |
+| Revenue and Expenses | Money received and spent, without void transactions            |
+| Outstanding payments | Invoices and bills not fully paid, the earliest due date first |
+
+You see the reports of the areas you have access to.
+
+1. Choose a report, then set the dates, branch or status you need. The totals and
+   the chart follow the filters. The chart shows at most the latest 12 months, or
+   the 10 largest entries; the totals always cover everything.
+2. Choose **Export CSV** to save the rows you filtered, for Excel or another
+   spreadsheet program. One file holds at most 10,000 rows; for more, choose a
+   shorter period.
+
+The branch of an order is the branch of its warehouse. In the Sales report the
+value counts confirmed and fulfilled orders only, and in the Purchases report
+orders that were sent to the supplier.
+
 ## When something does not work
 
 | Message or problem                             | What to do                                               |
@@ -181,6 +213,6 @@ and record it again. A payment from Sales or Purchasing cannot be voided.
 | The module is turned off for your organization | An administrator can switch it on under **Organization** |
 | Too many attempts                              | Wait for the time shown, then try again                  |
 | The link does not work                         | It was used, replaced or has expired. Ask for a new one  |
-| Reports shows "not found"                      | This area is not available yet                           |
+| A report or figure is missing                  | You need access to the area it comes from                |
 
 The bell shows your notifications. At present these are low-stock warnings.

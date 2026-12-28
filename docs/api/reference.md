@@ -7,7 +7,8 @@ rules of each body are in the module's `dto` folder under
 
 ## Conventions
 
-- **Format.** Requests and responses are JSON, except file upload and download.
+- **Format.** Requests and responses are JSON, except file upload and download,
+  and report exports, which are CSV.
 - **Sign-in.** Send `Authorization: Bearer <access token>`. The token comes from
   `POST /auth/login` and lasts 15 minutes.
 - **Organization.** It is taken from the token. No route accepts an
@@ -16,7 +17,7 @@ rules of each body are in the module's `dto` folder under
 - **Unknown fields** in a body are ignored.
 - **Success** answers with the data itself, without an envelope. `POST` answers
   201 unless stated otherwise in the code.
-- **Lists** are not paged, except `GET /users` and `GET /users/:id/activity`,
+- **Lists** are not paged, except the finance lists, reports, `GET /users` and `GET /users/:id/activity`,
   which return `items`, `total`, `page`, `pageSize` and `totalPages`. Some other
   lists have a fixed maximum, given below.
 - **`x-request-id`** is returned on requests that reach a handler, and is taken
@@ -274,6 +275,27 @@ Amounts are sent as numbers with at most two decimals and returned as text. Date
 | `POST /finance/transactions`          | `finance.create` | Body: `type` (`INCOME`, `EXPENSE`, `TRANSFER`), `date`, `amount`, `accountId`, `moneyAccountId`, `description`; optional `taxAmount` (part of `amount`), `party`, `reference`, `requestId`. Repeating a `requestId` returns the first entry. |
 | `POST /finance/transactions/:id/void` | `finance.update` | Body: `reason`. Refused for the entry of a customer or supplier payment.                                                                                                                                                                     |
 
+## Reports
+
+| Report        | Permission        | Filters                                             |
+| ------------- | ----------------- | --------------------------------------------------- |
+| `sales`       | `sales.read`      | `from`, `to`, `branchId`, `status`                  |
+| `purchases`   | `purchasing.read` | `from`, `to`, `branchId`, `status`                  |
+| `inventory`   | `inventory.read`  | `branchId`, `status`                                |
+| `employees`   | `hr.read`         | `from`, `to` (joined), `branchId`, `status`         |
+| `customers`   | `crm.read`        | `status`; `from`, `to` (invoiced) with `sales.read` |
+| `revenue`     | `finance.read`    | `from`, `to`                                        |
+| `expenses`    | `finance.read`    | `from`, `to`                                        |
+| `outstanding` | `finance.read`    | `from`, `to` (due), `status`                        |
+
+The amounts in `customers` are left out without `sales.read`. A filter the report does not have answers 400.
+
+| Route                      | Permission | Notes                                                                                                                                                                      |
+| -------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /reports`             | signed in  | The reports the caller may open, with their filters, and the branches to filter by.                                                                                        |
+| `GET /reports/:key`        | see above  | Optional filters, `page`, `pageSize` (at most 100). Returns `columns`, a page of `items`, `totals` and `chart` over all matching rows. At most 120 a minute for each user. |
+| `GET /reports/:key/export` | see above  | The same filters. Answers a CSV file of at most 10,000 rows, and 400 above that. At most 10 a minute for each user; audited.                                               |
+
 ## Files
 
 Allowed types: PDF, PNG, JPEG, WebP, plain text, DOCX and XLSX, judged by the type the client declares. Files of employee documents also need `hr.read`; without it they are answered as if they did not exist.
@@ -287,11 +309,12 @@ Allowed types: PDF, PNG, JPEG, WebP, plain text, DOCX and XLSX, judged by the ty
 
 ## Notifications and dashboard
 
-| Route                           | Permission | Notes                                                                                                                      |
-| ------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `GET /notifications`            | signed in  | The caller's latest 20 notifications and the unread count.                                                                 |
-| `PATCH /notifications/:id/read` | signed in  | Marks one as read.                                                                                                         |
-| `GET /dashboard/overview`       | signed in  | Counts of users, branches, departments and roles, and unread notifications. Recent activity only with `organization.read`. |
+| Route                           | Permission | Notes                                                                                                                                                                                                                                       |
+| ------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /notifications`            | signed in  | The caller's latest 20 notifications and the unread count.                                                                                                                                                                                  |
+| `PATCH /notifications/:id/read` | signed in  | Marks one as read.                                                                                                                                                                                                                          |
+| `GET /dashboard/overview`       | signed in  | The user, the organization and unread notifications. Counts of users (`users.read`), roles (`roles.read`), branches and departments (`organization.read`), and recent activity (`organization.read`); null or empty without the permission. |
+| `GET /dashboard/insights`       | signed in  | `finance`, `sales`, `customers`, `inventory` and `hr`, each with the `read` permission of its module, and `approvals` with `hr.approve` and `purchasing.approve`. A part is null without the permission or with the module turned off.      |
 
 ## Health
 

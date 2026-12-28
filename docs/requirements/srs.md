@@ -79,8 +79,8 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 | PUR-2  | Goods received cannot exceed the order                                    | purchasing    | `concurrency.e2e-spec.ts`                                                                         | Done    |
 | PUR-3  | Supplier bills cannot exceed the order                                    | purchasing    | `concurrency.e2e-spec.ts`                                                                         | Done    |
 | FIN-1  | Finance: accounts, income, expenses, transfers, summary                   | finance       | `finance.e2e-spec.ts`, `post-payment.spec.ts`, `finance.test.tsx`                                 | Done    |
-| REP-1  | Reports with filters and export                                           | None          | None                                                                                              | Planned |
-| DASH-1 | Dashboard suited to the user's role                                       | dashboard     | `roles-permissions.e2e-spec.ts`                                                                   | Partly  |
+| REP-1  | Reports with filters and export                                           | reports       | `reports.e2e-spec.ts`, `csv.spec.ts`, `reports-dashboard.test.tsx`                                | Done    |
+| DASH-1 | Dashboard suited to the user's role                                       | dashboard     | `reports.e2e-spec.ts`, `roles-permissions.e2e-spec.ts`, `reports-dashboard.test.tsx`              | Done    |
 | NOT-1  | Notifications for approvals, invoices and payments                        | notifications | None                                                                                              | Planned |
 | FILE-1 | Upload and download files                                                 | files         | `files-hr.e2e-spec.ts`                                                                            | Partly  |
 | AUD-1  | Record security and business events                                       | all           | `auth-account`, `roles-permissions`, `document-rules`                                             | Partly  |
@@ -99,9 +99,8 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 
 ## Known gaps
 
-- The web app has no page for Reports; its menu entry leads to "not found". The search box in the header does nothing.
-- The dashboard's finance and orders panels are placeholders, and its content does
-  not depend on the role, except for recent activity.
+- The search box in the header does nothing.
+- Reports export to CSV only, not to PDF, and cover at most 10,000 rows a file.
 - Files can be uploaded for employees in the web app, but downloaded only through
   the API.
 - In the web app, a sales or purchasing document has one product line. The API

@@ -8,23 +8,24 @@ It is a final-year capstone project and is still being built.
 
 ## Status
 
-| Area                                                               | State                 | What works                                                                                                        |
-| ------------------------------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Accounts                                                           | Works                 | Register an organization, sign in, reset a password, change a password, see and end sessions                      |
-| Users and roles                                                    | Works                 | Invite, suspend and deactivate users; custom roles; 43 permissions                                                |
-| Organization                                                       | Works                 | Branches, departments, currency, time zone, date format, tax rate, switching modules off                          |
-| HR                                                                 | Works                 | Employees, designations, attendance, leave with approval and yearly limits, documents                             |
-| CRM                                                                | Works                 | Leads, customers, contacts, opportunities, interactions, follow-ups                                               |
-| Inventory                                                          | Works                 | Products, categories, warehouses, suppliers, stock ledger, adjustments, transfers, low-stock alerts               |
-| Sales                                                              | Works                 | Quotation, order, stock reservation, invoice, payment                                                             |
-| Purchasing                                                         | Works                 | Request, approval, order, goods receipt, supplier bill, payment                                                   |
-| Finance                                                            | Works                 | Accounts, income, expenses, transfers, unpaid invoices, profit for any period; payments are entered by themselves |
-| Files                                                              | Partly                | Upload, list and download through the API; the web app can only attach employee documents                         |
-| Notifications                                                      | Partly                | In-app list; only low stock creates notifications                                                                 |
-| Dashboard                                                          | Partly                | Counts and recent activity; the finance and orders panels are placeholders                                        |
-| Email                                                              | Built, not configured | Needs an SMTP account. In development, messages appear in the API log                                             |
-| Staging                                                            | Built, no server      | Images are published on every push to `main`; deployment is skipped                                               |
-| Reports, custom fields, global search, CSV and PDF export, Swagger | Planned               |                                                                                                                   |
+| Area                                                          | State                 | What works                                                                                                        |
+| ------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Accounts                                                      | Works                 | Register an organization, sign in, reset a password, change a password, see and end sessions                      |
+| Users and roles                                               | Works                 | Invite, suspend and deactivate users; custom roles; 43 permissions                                                |
+| Organization                                                  | Works                 | Branches, departments, currency, time zone, date format, tax rate, switching modules off                          |
+| HR                                                            | Works                 | Employees, designations, attendance, leave with approval and yearly limits, documents                             |
+| CRM                                                           | Works                 | Leads, customers, contacts, opportunities, interactions, follow-ups                                               |
+| Inventory                                                     | Works                 | Products, categories, warehouses, suppliers, stock ledger, adjustments, transfers, low-stock alerts               |
+| Sales                                                         | Works                 | Quotation, order, stock reservation, invoice, payment                                                             |
+| Purchasing                                                    | Works                 | Request, approval, order, goods receipt, supplier bill, payment                                                   |
+| Finance                                                       | Works                 | Accounts, income, expenses, transfers, unpaid invoices, profit for any period; payments are entered by themselves |
+| Files                                                         | Partly                | Upload, list and download through the API; the web app can only attach employee documents                         |
+| Notifications                                                 | Partly                | In-app list; only low stock creates notifications                                                                 |
+| Dashboard                                                     | Works                 | Finance, sales, stock, HR and approval figures, each shown only to those who may see them                         |
+| Reports                                                       | Works                 | Eight reports with filters by date, branch and status, totals, and CSV export                                     |
+| Email                                                         | Built, not configured | Needs an SMTP account. In development, messages appear in the API log                                             |
+| Staging                                                       | Built, no server      | Images are published on every push to `main`; deployment is skipped                                               |
+| Custom fields, global search, CSV import, PDF export, Swagger | Planned               |                                                                                                                   |
 
 Known gaps are listed in the [requirements specification](docs/requirements/srs.md#known-gaps).
 
