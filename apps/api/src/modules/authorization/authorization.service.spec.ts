@@ -7,7 +7,10 @@ import {
   vi,
 } from 'vitest';
 
-import { UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  UnauthorizedException,
+} from '@nestjs/common';
 
 import { AuthorizationService } from './authorization.service.js';
 
@@ -19,6 +22,9 @@ describe('AuthorizationService', () => {
       findFirst: vi.fn(),
     },
     userRole: {
+      findMany: vi.fn(),
+    },
+    permission: {
       findMany: vi.fn(),
     },
   };
@@ -249,6 +255,52 @@ describe('AuthorizationService', () => {
       );
 
       expect(result).toBe(false);
+    });
+  });
+
+  describe('assertActiveAdministratorRemains', () => {
+    it.each([
+      [0, false],
+      [1, true],
+    ])('with %i active administrators', async (count, allowed) => {
+      const tx = { user: { count: vi.fn().mockResolvedValue(count) } };
+      const result = service.assertActiveAdministratorRemains(
+        tx as never,
+        'org-1',
+      );
+
+      await (allowed
+        ? expect(result).resolves.toBeUndefined()
+        : expect(result).rejects.toThrow(ConflictException));
+    });
+  });
+
+  describe('getPermissionCatalogue', () => {
+    it('should group permissions by resource', async () => {
+      const entry = (id: string, resource: string, action: string) => ({
+        id,
+        resource,
+        action,
+        description: null,
+      });
+
+      prisma.permission.findMany.mockResolvedValue([
+        entry('1', 'hr', 'read'),
+        entry('2', 'hr', 'update'),
+        entry('3', 'users', 'read'),
+      ]);
+
+      const result = await service.getPermissionCatalogue();
+
+      expect(
+        result.map(({ resource, permissions }) => [
+          resource,
+          permissions.map(({ key }) => key),
+        ]),
+      ).toEqual([
+        ['hr', ['hr.read', 'hr.update']],
+        ['users', ['users.read']],
+      ]);
     });
   });
 });

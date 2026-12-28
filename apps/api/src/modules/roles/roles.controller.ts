@@ -51,7 +51,7 @@ export class RolesController {
   @RequirePermissions('roles.read')
   findAll(@Req() request: AuthenticatedRequest) {
     return this.rolesService.findAll(
-      request.user.organizationId,
+      request.user,
     );
   }
 
@@ -74,7 +74,7 @@ export class RolesController {
     @Body() dto: CreateRoleDto,
   ) {
     return this.rolesService.create(
-      request.user.organizationId,
+      request.user,
       dto,
     );
   }
@@ -87,7 +87,7 @@ export class RolesController {
     @Body() dto: UpdateRoleDto,
   ) {
     return this.rolesService.update(
-      request.user.organizationId,
+      request.user,
       id,
       dto,
     );
@@ -100,7 +100,7 @@ export class RolesController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.rolesService.delete(
-      request.user.organizationId,
+      request.user,
       id,
     );
   }
@@ -113,9 +113,9 @@ export class RolesController {
     @Body() dto: UpdateRolePermissionsDto,
   ) {
     return this.rolesService.updatePermissions(
-      request.user.organizationId,
+      request.user,
       id,
-      dto.permissionIds,
+      dto,
     );
   }
 }

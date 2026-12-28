@@ -9,10 +9,13 @@ import {
 
 import {
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 
 import { Prisma } from '../../generated/prisma/client.js';
+
+import { AuthorizationService } from '../authorization/authorization.service.js';
 
 import { RolesService } from './roles.service.js';
 
@@ -20,6 +23,16 @@ describe('RolesService', () => {
   let service: RolesService;
 
   const prisma = {
+    user: {
+      findFirst: vi.fn(),
+    },
+    userRole: {
+      findMany: vi.fn(),
+    },
+    auditLog: {
+      create: vi.fn(),
+    },
+    $queryRaw: vi.fn(),
     role: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
@@ -40,6 +53,30 @@ describe('RolesService', () => {
 
   const organizationId = 'org-1';
   const roleId = 'role-1';
+  const actor = { sub: 'actor-1', organizationId };
+
+  const permission = (id: string, resource: string, action: string) => ({
+    id,
+    resource,
+    action,
+  });
+  const usersRead = permission('permission-1', 'users', 'read');
+  const usersUpdate = permission('permission-2', 'users', 'update');
+  const hrRead = permission('permission-3', 'hr', 'read');
+
+  /** Give the acting user these permissions. */
+  const grantActor = (...keys: string[]) => {
+    prisma.userRole.findMany.mockResolvedValue([
+      {
+        role: {
+          permissions: keys.map((key) => {
+            const [resource, action] = key.split('.');
+            return { permission: { resource, action } };
+          }),
+        },
+      },
+    ]);
+  };
 
   const regularRole = {
     id: roleId,
@@ -47,6 +84,7 @@ describe('RolesService', () => {
     name: 'HR_MANAGER',
     description: 'Human resources management',
     isSystemRole: false,
+    permissions: [] as Array<{ permission: typeof usersRead }>,
     _count: {
       users: 0,
     },
@@ -73,39 +111,42 @@ describe('RolesService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
+    prisma.$transaction.mockImplementation(
+      async (callback) => callback(prisma),
+    );
+    prisma.user.findFirst.mockResolvedValue({ id: actor.sub });
+    grantActor(
+      'roles.create',
+      'roles.read',
+      'roles.update',
+      'roles.delete',
+      'users.read',
+      'users.update',
+    );
+
     service = new RolesService(
       prisma as never,
+      new AuthorizationService(prisma as never),
     );
   });
 
   describe('findAll', () => {
-    it('should return roles belonging to the organization', async () => {
+    it("should return the organization's roles and whether the caller can grant them", async () => {
+      const { permissions: _, ...summary } = regularRole;
+
       prisma.role.findMany.mockResolvedValue([
-        regularRole,
+        { ...regularRole, permissions: [{ permission: usersRead }] },
+        { ...regularRole, permissions: [{ permission: hrRead }] },
       ]);
 
-      const result = await service.findAll(
-        organizationId,
+      await expect(service.findAll(actor)).resolves.toEqual([
+        { ...summary, canGrant: true },
+        { ...summary, canGrant: false },
+      ]);
+
+      expect(prisma.role.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { organizationId } }),
       );
-
-      expect(result).toEqual([regularRole]);
-
-      expect(prisma.role.findMany).toHaveBeenCalledWith({
-        where: {
-          organizationId,
-        },
-        orderBy: {
-          name: 'asc',
-        },
-        include: {
-          _count: {
-            select: {
-              users: true,
-              permissions: true,
-            },
-          },
-        },
-      });
     });
   });
 
@@ -149,7 +190,7 @@ describe('RolesService', () => {
       );
 
       const result = await service.create(
-        organizationId,
+        actor,
         {
           name: 'HR_MANAGER',
           description: 'Human resources management',
@@ -168,16 +209,9 @@ describe('RolesService', () => {
       });
     });
 
-    it('should reject duplicate role names', async () => {
-      prisma.role.findUnique.mockResolvedValue({
-        id: roleId,
-      });
-
+    it('should reject the reserved administrator role name', async () => {
       await expect(
-        service.create(organizationId, {
-          name: 'HR_MANAGER',
-          description: 'Human resources management',
-        }),
+        service.create(actor, { name: 'ADMIN', description: '' }),
       ).rejects.toThrow(ConflictException);
 
       expect(prisma.role.create).not.toHaveBeenCalled();
@@ -191,7 +225,8 @@ describe('RolesService', () => {
       );
 
       await expect(
-        service.create(organizationId, {
+        service.create(
+        actor, {
           name: 'HR_MANAGER',
           description: 'Human resources management',
         }),
@@ -211,7 +246,7 @@ describe('RolesService', () => {
       });
 
       const result = await service.update(
-        organizationId,
+        actor,
         roleId,
         {
           description: 'Updated description',
@@ -238,7 +273,8 @@ describe('RolesService', () => {
       );
 
       await expect(
-        service.update(organizationId, roleId, {
+        service.update(
+        actor, roleId, {
           name: 'SUPER_ADMIN',
         }),
       ).rejects.toThrow(ConflictException);
@@ -256,7 +292,8 @@ describe('RolesService', () => {
       );
 
       await expect(
-        service.update(organizationId, roleId, {
+        service.update(
+        actor, roleId, {
           name: 'SALES_MANAGER',
         }),
       ).rejects.toThrow(ConflictException);
@@ -277,7 +314,7 @@ describe('RolesService', () => {
       );
 
       const result = await service.delete(
-        organizationId,
+        actor,
         roleId,
       );
 
@@ -301,7 +338,8 @@ describe('RolesService', () => {
       });
 
       await expect(
-        service.delete(organizationId, roleId),
+        service.delete(
+        actor, roleId),
       ).rejects.toThrow(ConflictException);
 
       expect(prisma.role.delete).not.toHaveBeenCalled();
@@ -316,7 +354,8 @@ describe('RolesService', () => {
       });
 
       await expect(
-        service.delete(organizationId, roleId),
+        service.delete(
+        actor, roleId),
       ).rejects.toThrow(ConflictException);
 
       expect(prisma.role.delete).not.toHaveBeenCalled();
@@ -324,148 +363,142 @@ describe('RolesService', () => {
   });
 
   describe('updatePermissions', () => {
-    it('should replace role permissions successfully', async () => {
-      prisma.role.findFirst.mockResolvedValue(
-        regularRole,
-      );
-
-      prisma.permission.findMany.mockResolvedValue([
-        { id: 'permission-1' },
-        { id: 'permission-2' },
-      ]);
-
-      const transaction = {
-        rolePermission: {
-          deleteMany: vi.fn().mockResolvedValue({
-            count: 0,
-          }),
-          createMany: vi.fn().mockResolvedValue({
-            count: 2,
-          }),
-        },
-        role: {
-          findUnique: vi.fn().mockResolvedValue({
-            ...regularRole,
-            permissions: [],
-          }),
-        },
-      };
-
-      prisma.$transaction.mockImplementation(
-        async (callback) => callback(transaction),
-      );
-
-      const result = await service.updatePermissions(
-        organizationId,
-        roleId,
-        ['permission-1', 'permission-2'],
-      );
-
-      expect(result).toBeDefined();
-
-      expect(
-        transaction.rolePermission.deleteMany,
-      ).toHaveBeenCalledWith({
-        where: {
-          roleId,
-        },
+    const setPermissions = (
+      permissionIds: string[],
+      expectedPermissionIds?: string[],
+    ) =>
+      service.updatePermissions(actor, roleId, {
+        permissionIds,
+        expectedPermissionIds,
       });
 
-      expect(
-        transaction.rolePermission.createMany,
-      ).toHaveBeenCalledWith({
-        data: [
-          {
-            roleId,
-            permissionId: 'permission-1',
+    it('should apply only the difference and audit before and after', async () => {
+      prisma.role.findFirst.mockResolvedValue({
+        ...regularRole,
+        permissions: [{ permission: usersRead }],
+      });
+      prisma.permission.findMany.mockResolvedValue([usersUpdate]);
+
+      await setPermissions(['permission-2']);
+
+      expect(prisma.rolePermission.deleteMany).toHaveBeenCalledWith({
+        where: { roleId, permissionId: { in: ['permission-1'] } },
+      });
+      expect(prisma.rolePermission.createMany).toHaveBeenCalledWith({
+        data: [{ roleId, permissionId: 'permission-2' }],
+      });
+      expect(prisma.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          organizationId,
+          userId: actor.sub,
+          action: 'ROLE_PERMISSIONS_CHANGED',
+          entityId: roleId,
+          metadata: {
+            name: regularRole.name,
+            before: ['users.read'],
+            after: ['users.update'],
           },
-          {
-            roleId,
-            permissionId: 'permission-2',
-          },
-        ],
+        }),
       });
     });
 
     it('should reject unknown permission IDs', async () => {
-      prisma.role.findFirst.mockResolvedValue(
-        regularRole,
-      );
-
-      prisma.permission.findMany.mockResolvedValue([
-        {
-          id: 'permission-1',
-        },
-      ]);
+      prisma.role.findFirst.mockResolvedValue(regularRole);
+      prisma.permission.findMany.mockResolvedValue([usersRead]);
 
       await expect(
-        service.updatePermissions(
-          organizationId,
-          roleId,
-          ['permission-1', 'permission-2'],
-        ),
+        setPermissions(['permission-1', 'permission-2']),
       ).rejects.toThrow(NotFoundException);
 
-      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.rolePermission.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.rolePermission.createMany).not.toHaveBeenCalled();
     });
 
     it('should allow removing all permissions from a role', async () => {
-      prisma.role.findFirst.mockResolvedValue(
-        regularRole,
-      );
-
+      prisma.role.findFirst.mockResolvedValue({
+        ...regularRole,
+        permissions: [{ permission: usersRead }],
+      });
       prisma.permission.findMany.mockResolvedValue([]);
 
-      const transaction = {
-        rolePermission: {
-          deleteMany: vi.fn().mockResolvedValue({
-            count: 2,
-          }),
-          createMany: vi.fn(),
-        },
-        role: {
-          findUnique: vi.fn().mockResolvedValue({
-            ...regularRole,
-            permissions: [],
-          }),
-        },
-      };
+      await setPermissions([]);
 
-      prisma.$transaction.mockImplementation(
-        async (callback) => callback(transaction),
+      expect(prisma.rolePermission.deleteMany).toHaveBeenCalledWith({
+        where: { roleId, permissionId: { in: ['permission-1'] } },
+      });
+    });
+
+    it('should write nothing when nothing changes', async () => {
+      prisma.role.findFirst.mockResolvedValue({
+        ...regularRole,
+        permissions: [{ permission: hrRead }],
+      });
+      prisma.permission.findMany.mockResolvedValue([hrRead]);
+
+      await setPermissions(['permission-3']);
+
+      expect(prisma.rolePermission.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.auditLog.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['adding', [], [hrRead]],
+      ['removing', [hrRead], []],
+    ])(
+      'should reject %s a permission the caller lacks',
+      async (_, before, after) => {
+        prisma.role.findFirst.mockResolvedValue({
+          ...regularRole,
+          permissions: before.map((p) => ({ permission: p })),
+        });
+        prisma.permission.findMany.mockResolvedValue(after);
+
+        await expect(
+          setPermissions(after.map(({ id }) => id)),
+        ).rejects.toThrow(ForbiddenException);
+
+        expect(prisma.rolePermission.deleteMany).not.toHaveBeenCalled();
+        expect(prisma.rolePermission.createMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should reject an edit based on an outdated view of the role', async () => {
+      prisma.role.findFirst.mockResolvedValue({
+        ...regularRole,
+        permissions: [{ permission: usersRead }],
+      });
+
+      await expect(setPermissions([], [])).rejects.toThrow(
+        ConflictException,
       );
 
-      await service.updatePermissions(
-        organizationId,
-        roleId,
-        [],
-      );
-
-      expect(
-        transaction.rolePermission.deleteMany,
-      ).toHaveBeenCalled();
-
-      expect(
-        transaction.rolePermission.createMany,
-      ).not.toHaveBeenCalled();
+      expect(prisma.rolePermission.deleteMany).not.toHaveBeenCalled();
     });
 
     it('should reject modifying permissions of a system role', async () => {
-      prisma.role.findFirst.mockResolvedValue(
-        systemRole,
+      prisma.role.findFirst.mockResolvedValue(systemRole);
+
+      await expect(setPermissions(['permission-1'])).rejects.toThrow(
+        ConflictException,
       );
 
-      await expect(
-        service.updatePermissions(
-          organizationId,
-          roleId,
-          ['permission-1'],
-        ),
-      ).rejects.toThrow(ConflictException);
-
       expect(prisma.permission.findMany).not.toHaveBeenCalled();
-      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.rolePermission.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it("should use the caller's permissions as read under the lock", async () => {
+      grantActor('roles.read');
+
+      await expect(setPermissions([])).rejects.toThrow(
+        ForbiddenException,
+      );
+
+      expect(
+        prisma.$queryRaw.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        prisma.userRole.findMany.mock.invocationCallOrder[0],
+      );
+      expect(prisma.role.findFirst).not.toHaveBeenCalled();
     });
   });
 });
-
