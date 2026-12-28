@@ -32,16 +32,16 @@ Errors have this form. `message` is a list for validation errors.
 }
 ```
 
-| Status | Meaning                                                                                                       |
-| ------ | ------------------------------------------------------------------------------------------------------------- |
-| 400    | Invalid input, or the document's status does not allow the action                                             |
-| 401    | Not signed in, or the session has ended                                                                       |
-| 403    | Permission missing, module turned off, or a safety rule applies                                               |
-| 404    | Not found in the caller's organization                                                                        |
-| 409    | Conflicts with existing data, such as a code already in use                                                   |
-| 429    | Too many attempts; `Retry-After` gives the seconds to wait                                                    |
-| 500    | Unexpected error; also returned today for some conflicts, see [Known gaps](../requirements/srs.md#known-gaps) |
-| 503    | Email is not configured or could not be queued                                                                |
+| Status | Meaning                                                                                       |
+| ------ | --------------------------------------------------------------------------------------------- |
+| 400    | Invalid input, or the document's status does not allow the action                             |
+| 401    | Not signed in, or the session has ended                                                       |
+| 403    | Permission missing, module turned off, or a safety rule applies                               |
+| 404    | Not found in the caller's organization                                                        |
+| 409    | Conflicts with existing data, such as a code already in use or a record that others still use |
+| 429    | Too many attempts; `Retry-After` gives the seconds to wait                                    |
+| 500    | Unexpected error                                                                              |
+| 503    | Email is not configured or could not be queued                                                |
 
 ## Try it
 
@@ -166,7 +166,7 @@ Yearly limits per employee: ANNUAL 20, SICK 12 and CASUAL 10 days; UNPAID has no
 | `GET /crm/customers`            | `crm.read`   | All customers.                                                                                           |
 | `POST /crm/customers`           | `crm.create` | Body: `name`, optional `email`, `phone`, `industry`, `address`.                                          |
 | `PATCH /crm/customers/:id`      | `crm.update` | The same fields and `isActive`.                                                                          |
-| `DELETE /crm/customers/:id`     | `crm.delete` | Deletes the customer. The database refuses while sales documents refer to it.                            |
+| `DELETE /crm/customers/:id`     | `crm.delete` | Deletes the customer. Refused with 409 while sales documents refer to it.                                |
 | `GET /crm/contacts`             | `crm.read`   | All contacts.                                                                                            |
 | `POST /crm/contacts`            | `crm.create` | Body: `customerId`, `firstName`, `lastName`, optional `email`, `phone`, `title`, `isPrimary`.            |
 | `PATCH /crm/contacts/:id`       | `crm.update` | The same fields except `customerId`.                                                                     |
@@ -196,11 +196,11 @@ Quantities are whole numbers.
 | `GET /inventory/products/:id`            | `inventory.read`     | One product with its stock per warehouse.                                                                                           |
 | `POST /inventory/products`               | `inventory.create`   | Body: `sku`, `name`, optional `categoryId`, `barcode`, `description`, `unitOfMeasure`, `costPrice`, `sellingPrice`, `reorderLevel`. |
 | `PATCH /inventory/products/:id`          | `inventory.update`   | The same fields and `isActive`.                                                                                                     |
-| `DELETE /inventory/products/:id`         | `inventory.delete`   | Deactivates it instead when it has stock movements.                                                                                 |
+| `DELETE /inventory/products/:id`         | `inventory.delete`   | Deactivates it instead when it has stock movements or documents use it.                                                             |
 | `GET /inventory/warehouses`              | `inventory.read`     | All warehouses.                                                                                                                     |
 | `POST /inventory/warehouses`             | `inventory.create`   | Body: `name`, `code`, optional `branchId`, `address`, `city`, `isDefault`.                                                          |
 | `PATCH /inventory/warehouses/:id`        | `inventory.update`   | The same fields and `isActive`.                                                                                                     |
-| `DELETE /inventory/warehouses/:id`       | `inventory.delete`   | Refused with stock on hand; deactivates it instead when it has movements.                                                           |
+| `DELETE /inventory/warehouses/:id`       | `inventory.delete`   | Refused with stock on hand; deactivates it instead when it has movements or documents use it.                                       |
 | `GET /inventory/suppliers`               | `inventory.read`     | All suppliers.                                                                                                                      |
 | `POST /inventory/suppliers`              | `inventory.create`   | Body: `code`, `name`, optional `contactName`, `email`, `phone`, `address`, `paymentTerms`.                                          |
 | `PATCH /inventory/suppliers/:id`         | `inventory.update`   | The same fields and `isActive`.                                                                                                     |

@@ -111,25 +111,27 @@ deploys over SSH. The deployment is skipped until both `STAGING_DEPLOY_HOST` and
 | `STAGING_NEXT_PUBLIC_API_URL` | Variable | API address built into the web image   |
 | `STAGING_ALERT_WEBHOOK_URL`   | Secret   | Receives a failed health check         |
 
-The server must already have Docker, the repository files and `.env` in that
-folder, and access to the registry. The workflow does not copy them.
+The server must already have Docker, `docker-compose.prod.yml` and `.env` in that
+folder, and access to the registry. The workflow does not copy them, so update
+the Compose file on the server when it changes in the repository.
 
-**Fix these in the workflow first**, or the deployment will not work:
+The workflow sends [`scripts/ops/deploy.sh`](../scripts/ops/deploy.sh) to the
+server. It stops at the first step that fails:
 
-- It pulls the tag `sha-` with the full commit ID, but publishes the short one.
-- It pulls from `ghcr.io/Unified-Control-Systems/...`. Docker accepts only lower
-  case.
-- `docker compose run` reads the rest of the SSH script as its own input. The last
-  step, which starts the new API and web app, is therefore never run, and the
-  workflow still reports success. Adding `-T` and `< /dev/null` to that command
-  should prevent it.
-- Its backup step fails unnoticed: the script is not executable, and the
-  production database is not reachable from the host. Take a backup yourself as
-  shown below.
+1. Pull the images of this commit.
+2. Start the database and Redis, and wait for them.
+3. Back up the database to `backups/postgres`, and delete backups older than 14
+   days. Uploaded files are not included.
+4. Apply the migrations.
+5. Start the API and web app, and wait until both are healthy.
+
+The script was tried on a development machine with a local registry: a first
+installation, an update, and failures. The connection over SSH and the GitHub
+registry have not been tried, because there is no server.
 
 ## Backup and restore
 
-Nothing is scheduled. Back up both the database and the uploaded files; one is
+Nothing is scheduled; only a staging deployment backs up the database. Back up both the database and the uploaded files; one is
 incomplete without the other. Redis need not be backed up.
 
 ```bash

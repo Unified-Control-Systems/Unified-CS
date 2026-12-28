@@ -61,13 +61,9 @@ to requirements.
 
 ```bash
 pnpm lint
-pnpm --filter api exec tsc --noEmit
-pnpm --filter web exec next typegen && pnpm --filter web exec tsc --noEmit
+pnpm typecheck
 pnpm build
 ```
-
-`pnpm typecheck` at the root runs nothing yet, and `pnpm test` at the root fails
-because of placeholder scripts in `packages/`.
 
 `.github/workflows/ci.yml` runs lint, type checks, all tests and the build on every
 push and pull request to `main`.

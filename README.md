@@ -114,13 +114,10 @@ Run these from the repository root.
 | `pnpm dev`                   | Run API and web app, reloading on changes                                       |
 | `pnpm build`                 | Build both                                                                      |
 | `pnpm lint`                  | Lint both                                                                       |
-| `pnpm --filter api test`     | API unit tests                                                                  |
-| `pnpm --filter web test`     | Web component tests                                                             |
+| `pnpm typecheck`             | Check the types of both                                                         |
+| `pnpm test`                  | API unit tests and web component tests                                          |
 | `pnpm --filter api test:e2e` | API tests with a real database and Redis; read [Testing](docs/testing.md) first |
 | `pnpm --filter api db:seed`  | Create or reset the development data                                            |
-
-Do not use `pnpm test` at the root yet. It fails because the empty packages
-under `packages/` have placeholder test scripts.
 
 ## Layout
 

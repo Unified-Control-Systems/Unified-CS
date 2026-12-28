@@ -95,7 +95,7 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 | Health checks and logs                                                  | Built                                                                                         |
 | Backup and restore                                                      | Scripts exist, not scheduled; see the [deployment guide](../deployment.md#backup-and-restore) |
 | Automatic checks on every change                                        | Built with GitHub Actions                                                                     |
-| Deployment to a staging server                                          | Workflow exists; no server yet                                                                |
+| Deployment to a staging server                                          | Rehearsed locally; no server yet                                                              |
 
 ## Known gaps
 
@@ -108,9 +108,6 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
   accepts several.
 - Many records can be created but not edited in the web app, although the API can
   edit them.
-- Changing a product, category, warehouse or supplier to a code that is already
-  used answers 500 instead of 409. So does deleting a customer or product that is
-  used in a sales document. The data stays correct.
 - Most lists are not paged.
 - Only low stock creates a notification.
 - HR and CRM changes are not in the audit log.
