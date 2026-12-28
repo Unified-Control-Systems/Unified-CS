@@ -29,14 +29,14 @@ export class AuthorizationController {
   ) {}
 
   /**
-   * Return the effective permissions of the authenticated user.
+   * Return the permissions the authenticated user can use now.
    */
   @Get('me/permissions')
   async getMyPermissions(
     @Req() request: AuthenticatedRequest,
   ) {
     const permissions =
-      await this.authorizationService.getUserPermissions(
+      await this.authorizationService.getUsablePermissions(
         request.user,
       );
 

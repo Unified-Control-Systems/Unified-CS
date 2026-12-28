@@ -8,6 +8,11 @@ import {
 
 import { PrismaService } from '../../common/database/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import {
+  moduleOfPermission,
+  readDisabledModules,
+  SWITCHABLE_MODULES,
+} from '../organizations/organization-settings.js';
 import { ADMIN_ROLE_NAME, permissionKey } from './default-access.js';
 
 export { ADMIN_ROLE_NAME, permissionKey };
@@ -106,16 +111,47 @@ export class AuthorizationService {
   }
 
   /**
-   * Check whether the user has every required permission.
+   * The permissions the user can use now: those granted, without the modules
+   * the organization has turned off. Administering access works with
+   * getUserPermissions instead, so that a switched-off module does not get in
+   * the way of managing roles.
+   */
+  async getUsablePermissions(user: AuthorizationUser): Promise<string[]> {
+    const [granted, disabled] = await Promise.all([
+      this.getUserPermissions(user),
+      readDisabledModules(this.prisma, user.organizationId),
+    ]);
+
+    return granted.filter((permission) => {
+      const module = moduleOfPermission(permission);
+      return !module || !disabled.includes(module);
+    });
+  }
+
+  /**
+   * Explains a refusal that is due to a switched-off module, or returns
+   * undefined when the permissions themselves are missing.
+   */
+  async findDisabledModule(
+    organizationId: string,
+    permissions: string[],
+  ): Promise<string | undefined> {
+    const disabled = await readDisabledModules(this.prisma, organizationId);
+    const module = permissions
+      .map(moduleOfPermission)
+      .find((key) => key && disabled.includes(key));
+
+    return module && SWITCHABLE_MODULES[module].label;
+  }
+
+  /**
+   * Check whether the user can use every required permission.
    */
   async hasPermissions(
     user: AuthorizationUser,
     requiredPermissions: string[],
   ): Promise<boolean> {
-    const grantedPermissions =
-      await this.getUserPermissions(user);
-
-    const granted = new Set(grantedPermissions);
+    const granted = new Set(await this.getUsablePermissions(user));
 
     return requiredPermissions.every((permission) =>
       granted.has(permission),

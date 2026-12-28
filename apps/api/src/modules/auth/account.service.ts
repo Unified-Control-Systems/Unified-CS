@@ -19,6 +19,7 @@ import { AuthMailQueue } from './auth-mail.queue.js';
 import type { AccountIdentifierDto } from './dto/account-identifier.dto.js';
 import type { ChangePasswordDto } from './dto/change-password.dto.js';
 import type {
+  AcceptInvitationDto,
   ResetPasswordDto,
   VerifyEmailDto,
 } from './dto/one-time-token.dto.js';
@@ -225,6 +226,55 @@ export class AccountService {
     });
 
     return { message: 'Password changed. Sign in with your new password.' };
+  }
+
+  /**
+   * Lets an invited person choose their password and start using the account.
+   * The address is not marked as verified: an administrator may have handed
+   * the link over in person.
+   */
+  async acceptInvitation(
+    { token, password }: AcceptInvitationDto,
+    context: RequestContext,
+  ) {
+    const purpose = 'INVITATION';
+    const found = await this.tokens.find(token, purpose);
+    if (!found) {
+      throw this.invalidLink();
+    }
+    const { userId } = found;
+    const passwordHash = await hashPassword(password);
+
+    return this.prisma.$transaction(async (tx) => {
+      const user = await lockUser(tx, userId);
+
+      if (
+        !user?.isActive ||
+        !user.organizationIsActive ||
+        user.status !== 'INVITED' ||
+        !(await this.tokens.consume(tx, token, purpose))
+      ) {
+        throw this.invalidLink();
+      }
+
+      const { email, organization } = await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash, status: 'ACTIVE' },
+        select: { email: true, organization: { select: { slug: true } } },
+      });
+
+      await this.audit.recordIn(tx, {
+        action: AUTH_AUDIT_ACTIONS.INVITATION_ACCEPTED,
+        organizationId: found.user.organizationId,
+        userId,
+        entity: 'User',
+        entityId: userId,
+        context,
+      });
+
+      // They need both to sign in, and may not know the organization's slug.
+      return { organizationSlug: organization.slug, email };
+    });
   }
 
   async changePassword(

@@ -38,6 +38,8 @@ import { SessionsService } from './sessions.service.js';
     JwtAuthGuard,
   ],
   exports: [
+    AuthMailQueue,
+    OneTimeTokenService,
     JwtAuthGuard,
     JwtModule,
   ],

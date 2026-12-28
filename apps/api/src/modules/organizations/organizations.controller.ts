@@ -24,6 +24,8 @@ import {
 
 import { OrganizationsService } from './organizations.service.js';
 import { UpdateOrganizationDto } from './dto/update-organization.dto.js';
+import { UpdateSettingsDto } from './dto/update-settings.dto.js';
+import { OrganizationSettingsService } from './organization-settings.service.js';
 
 interface AuthenticatedRequest extends Request {
   user: AuthenticatedUser;
@@ -34,6 +36,7 @@ interface AuthenticatedRequest extends Request {
 export class OrganizationsController {
   constructor(
     private readonly organizationsService: OrganizationsService,
+    private readonly settings: OrganizationSettingsService,
   ) {}
 
   @Get('me')
@@ -54,5 +57,32 @@ export class OrganizationsController {
       request.user.organizationId,
       dto,
     );
+  }
+
+  @Get('me/settings')
+  @RequirePermissions('organization.read')
+  findSettings(@Req() request: AuthenticatedRequest) {
+    return this.settings.find(request.user.organizationId);
+  }
+
+  @Patch('me/settings')
+  @RequirePermissions('organization.update')
+  updateSettings(
+    @Req() request: AuthenticatedRequest,
+    @Body() dto: UpdateSettingsDto,
+  ) {
+    return this.settings.update(request.user, dto);
+  }
+}
+
+/** Open to every signed-in user: all screens show money and dates. */
+@Controller('organizations/me/configuration')
+@UseGuards(JwtAuthGuard)
+export class ConfigurationController {
+  constructor(private readonly settings: OrganizationSettingsService) {}
+
+  @Get()
+  findConfiguration(@Req() request: AuthenticatedRequest) {
+    return this.settings.findConfiguration(request.user.organizationId);
   }
 }

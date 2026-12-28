@@ -22,7 +22,11 @@ import {
 import { AccountService } from './account.service.js';
 import { AccountIdentifierDto } from './dto/account-identifier.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
-import { ResetPasswordDto, VerifyEmailDto } from './dto/one-time-token.dto.js';
+import {
+  AcceptInvitationDto,
+  ResetPasswordDto,
+  VerifyEmailDto,
+} from './dto/one-time-token.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { AuthenticatedUser, JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { getRequestContext } from './request-context.js';
@@ -74,6 +78,13 @@ export class AccountController {
   @HttpCode(200)
   resetPassword(@Body() dto: ResetPasswordDto, @Req() request: Request) {
     return this.accounts.resetPassword(dto, getRequestContext(request));
+  }
+
+  @Post('accept-invitation')
+  @RateLimit(...ONE_TIME_TOKEN_RATE_LIMITS)
+  @HttpCode(200)
+  acceptInvitation(@Body() dto: AcceptInvitationDto, @Req() request: Request) {
+    return this.accounts.acceptInvitation(dto, getRequestContext(request));
   }
 
   @Post('change-password')

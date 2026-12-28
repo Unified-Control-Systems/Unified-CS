@@ -91,6 +91,7 @@ export class DashboardService {
         where: {
           organizationId,
           status: 'INVITED',
+          isActive: true,
         },
       }),
 
@@ -98,6 +99,7 @@ export class DashboardService {
         where: {
           organizationId,
           status: 'SUSPENDED',
+          isActive: true,
         },
       }),
 

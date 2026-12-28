@@ -11,6 +11,7 @@ import { RolesModule } from './modules/roles/roles.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 
+import { OrgStructureModule } from './modules/org-structure/org-structure.module.js';
 import { HrModule } from './modules/hr/hr.module.js';
 import { CrmModule } from './modules/crm/crm.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
@@ -37,6 +38,7 @@ import { QueuesModule } from './common/queues/queues.module.js';
     RolesModule,
     UsersModule,
     OrganizationsModule,
+    OrgStructureModule,
     HrModule,
     CrmModule,
     InventoryModule,

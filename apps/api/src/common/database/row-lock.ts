@@ -1,6 +1,8 @@
 import { Prisma } from '../../generated/prisma/client.js';
 
 type LockableTable =
+  | 'Branch'
+  | 'Department'
   | 'Employee'
   | 'PurchaseOrder'
   | 'PurchaseRequest'

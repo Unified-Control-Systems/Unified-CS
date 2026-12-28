@@ -36,6 +36,9 @@ const USER_SUMMARY = {
   status: true,
   isActive: true,
   lastLoginAt: true,
+  phone: true,
+  branch: { select: { id: true, name: true } },
+  department: { select: { id: true, name: true } },
 } as const;
 
 const ROLE_WITH_PERMISSIONS = {
@@ -61,6 +64,9 @@ export class UsersService {
     // Every word must match somewhere, so a full name can be searched.
     const where: Prisma.UserWhereInput = {
       organizationId,
+      ...(query.status === 'DEACTIVATED'
+        ? { isActive: false }
+        : query.status && { isActive: true, status: query.status }),
       AND: words.map((word) => ({
         OR: [
           { firstName: { contains: word, mode: 'insensitive' } },
@@ -73,11 +79,7 @@ export class UsersService {
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
         where,
-        orderBy: [
-          { firstName: 'asc' },
-          { lastName: 'asc' },
-          { id: 'asc' },
-        ],
+        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
         select: {
@@ -132,9 +134,7 @@ export class UsersService {
 
     const permissions = new Set(
       roles.flatMap(({ role }) =>
-        role.permissions.map(({ permission }) =>
-          permissionKey(permission),
-        ),
+        role.permissions.map(({ permission }) => permissionKey(permission)),
       ),
     );
 
@@ -148,6 +148,32 @@ export class UsersService {
       })),
       permissions: [...permissions].sort(),
     };
+  }
+
+  /**
+   * Checks that the roles exist here and grant nothing the caller lacks.
+   * Call inside administerAccess.
+   */
+  async assertCanGrantRoles(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    actorPermissions: ReadonlySet<string>,
+    roleIds: string[],
+  ) {
+    const roles = await tx.role.findMany({
+      where: { id: { in: roleIds }, organizationId },
+      select: ROLE_WITH_PERMISSIONS,
+    });
+    if (roles.length !== roleIds.length) {
+      throw new NotFoundException('One or more roles do not exist');
+    }
+    this.authorizationService.assertWithinOwnAccess(
+      actorPermissions,
+      roles.flatMap((role) =>
+        role.permissions.map(({ permission }) => permissionKey(permission)),
+      ),
+      'You cannot assign a role with more access than you have',
+    );
   }
 
   /**
@@ -209,17 +235,13 @@ export class UsersService {
         this.authorizationService.assertWithinOwnAccess(
           actorPermissions,
           changedRoles.flatMap((role) =>
-            role.permissions.map(({ permission }) =>
-              permissionKey(permission),
-            ),
+            role.permissions.map(({ permission }) => permissionKey(permission)),
           ),
           'You cannot assign or remove a role with more access than you have',
         );
 
         const added = changedRoles.filter(({ id }) => requestedIds.has(id));
-        const removed = changedRoles.filter(
-          ({ id }) => !requestedIds.has(id),
-        );
+        const removed = changedRoles.filter(({ id }) => !requestedIds.has(id));
 
         await tx.userRole.deleteMany({
           where: { userId, roleId: { in: removed.map(({ id }) => id) } },

@@ -14,3 +14,5 @@ export class ResetPasswordDto extends VerifyEmailDto {
   @IsNewPassword()
   password: string;
 }
+
+export class AcceptInvitationDto extends ResetPasswordDto {}

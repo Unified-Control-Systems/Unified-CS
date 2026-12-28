@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -8,7 +9,7 @@ import {
   Min,
 } from 'class-validator';
 
-export class ListUsersDto {
+export class PageDto {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -22,6 +23,19 @@ export class ListUsersDto {
   @Min(1)
   @Max(100)
   pageSize: number = 20;
+}
+
+export const USER_STATES = [
+  'ACTIVE',
+  'INVITED',
+  'SUSPENDED',
+  'DEACTIVATED',
+] as const;
+
+export class ListUsersDto extends PageDto {
+  @IsOptional()
+  @IsIn(USER_STATES)
+  status?: (typeof USER_STATES)[number];
 
   @IsOptional()
   @IsString()

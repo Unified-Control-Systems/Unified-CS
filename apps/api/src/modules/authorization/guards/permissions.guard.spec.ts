@@ -23,6 +23,7 @@ describe('PermissionsGuard', () => {
 
   const authorizationService = {
     hasPermissions: vi.fn(),
+    findDisabledModule: vi.fn(),
   };
 
   const authenticatedUser = {

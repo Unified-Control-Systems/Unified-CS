@@ -27,6 +27,9 @@ describe('AuthorizationService', () => {
     permission: {
       findMany: vi.fn(),
     },
+    setting: {
+      findUnique: vi.fn(),
+    },
   };
 
   const authenticatedUser = {

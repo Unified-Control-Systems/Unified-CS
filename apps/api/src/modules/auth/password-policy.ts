@@ -7,6 +7,12 @@ export const MIN_PASSWORD_LENGTH = 10;
 /** bcrypt ignores everything after this many bytes. */
 export const MAX_PASSWORD_BYTES = 72;
 
+/**
+ * Stored for someone who was invited and has not chosen a password yet. It is
+ * not a bcrypt hash, so no password matches it.
+ */
+export const NO_PASSWORD = '!';
+
 const BCRYPT_COST = 12;
 
 /**

@@ -11,6 +11,7 @@ const MINUTE = 60 * 1000;
 export const ONE_TIME_TOKEN_TTL_MS: Record<OneTimeTokenPurpose, number> = {
   EMAIL_VERIFICATION: 24 * 60 * MINUTE,
   PASSWORD_RESET: 30 * MINUTE,
+  INVITATION: 7 * 24 * 60 * MINUTE,
 };
 
 /** 32 random bytes in base64url. */
@@ -21,7 +22,11 @@ export class OneTimeTokenService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Returns a new raw token. Any earlier one for this purpose stops working. */
-  async issue(userId: string, purpose: OneTimeTokenPurpose): Promise<string> {
+  async issue(
+    userId: string,
+    purpose: OneTimeTokenPurpose,
+    db: PrismaService | Prisma.TransactionClient = this.prisma,
+  ): Promise<string> {
     const token = randomBytes(32).toString('base64url');
     const values = {
       tokenHash: this.hash(token),
@@ -29,7 +34,7 @@ export class OneTimeTokenService {
       createdAt: new Date(),
     };
 
-    await this.prisma.oneTimeToken.upsert({
+    await db.oneTimeToken.upsert({
       where: { userId_purpose: { userId, purpose } },
       create: { userId, purpose, ...values },
       update: values,

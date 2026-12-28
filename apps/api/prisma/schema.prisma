@@ -16,6 +16,7 @@ enum UserStatus {
 enum OneTimeTokenPurpose {
   EMAIL_VERIFICATION
   PASSWORD_RESET
+  INVITATION
 }
 
 enum NotificationType {

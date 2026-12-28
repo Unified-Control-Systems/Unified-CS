@@ -66,6 +66,17 @@ export class PermissionsGuard implements CanActivate {
       );
 
     if (!hasPermissions) {
+      const disabledModule =
+        await this.authorizationService.findDisabledModule(
+          user.organizationId,
+          requiredPermissions,
+        );
+      if (disabledModule) {
+        throw new ForbiddenException(
+          `The ${disabledModule} module is turned off for your organization`,
+        );
+      }
+
       throw new ForbiddenException(
         'You do not have the required permissions',
       );

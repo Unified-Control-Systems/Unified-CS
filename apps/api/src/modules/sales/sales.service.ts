@@ -19,6 +19,7 @@ import { lockTenantRow } from '../../common/database/row-lock.js';
 import { QueuesService } from '../../common/queues/queues.service.js';
 import { generateDocumentNumber } from '../../common/utils/document-number.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
+import { readSettings } from '../organizations/organization-settings.js';
 import {
   ConvertQuotationDto,
   CreateQuotationDto,
@@ -124,6 +125,16 @@ export class SalesService {
     return { resolved, subtotal };
   }
 
+  /** The tax for a document that does not state one, from the settings. */
+  private async defaultTax(
+    organizationId: string,
+    subtotal: number,
+    db: PrismaService | Prisma.TransactionClient = this.prisma,
+  ): Promise<number> {
+    const { tax } = await readSettings(db, organizationId);
+    return (subtotal * tax.defaultRate) / 100;
+  }
+
   // ---------------------------------------------------------------------------
   // Quotations
   // ---------------------------------------------------------------------------
@@ -162,7 +173,9 @@ export class SalesService {
       organizationId,
       dto.items,
     );
-    const taxAmount = roundMoney(dto.taxAmount ?? 0);
+    const taxAmount = roundMoney(
+      dto.taxAmount ?? (await this.defaultTax(organizationId, subtotal)),
+    );
     const totalAmount = roundMoney(subtotal + taxAmount);
 
     return this.prisma.quotation.create({
@@ -402,7 +415,9 @@ export class SalesService {
       organizationId,
       dto.items,
     );
-    const taxAmount = roundMoney(dto.taxAmount ?? 0);
+    const taxAmount = roundMoney(
+      dto.taxAmount ?? (await this.defaultTax(organizationId, subtotal)),
+    );
     const totalAmount = roundMoney(subtotal + taxAmount);
 
     return this.prisma.$transaction(async (tx) => {
@@ -747,7 +762,9 @@ export class SalesService {
     return this.prisma.$transaction(async (tx) => {
       let customerId = dto.customerId;
       let subtotal = dto.subtotal ?? 0;
-      let taxAmount = dto.taxAmount ?? 0;
+      let taxAmount =
+        dto.taxAmount ??
+        (await this.defaultTax(organizationId, dto.subtotal ?? 0, tx));
 
       if (dto.salesOrderId) {
         // Locking the order serializes concurrent invoices against it.
