@@ -82,31 +82,47 @@ Permission resolution must enforce the authenticated user's organization boundar
 - Keep permission checks independent of frontend navigation visibility.
 - Protect sensitive actions with explicit permissions.
 
-## 8. Planned Backend Components
+## 8. Endpoints
 
-- RBACModule
-- RBACService
-- RequirePermissions decorator
-- PermissionGuard
-- Role management endpoints
-- Permission assignment endpoints
-- RBAC automated tests
+| Endpoint | Permission |
+| --- | --- |
+| `GET /authorization/me/permissions` | any signed-in user |
+| `GET /authorization/permissions` (catalogue, grouped by resource) | `roles.read` |
+| `GET /roles`, `GET /roles/:id` | `roles.read` |
+| `POST /roles` | `roles.create` |
+| `PATCH /roles/:id`, `PUT /roles/:id/permissions` | `roles.update` |
+| `DELETE /roles/:id` | `roles.delete` |
+| `GET /users`, `GET /users/:id/roles` | `users.read` |
+| `PUT /users/:id/roles` (replaces the user's roles) | `users.update` and `roles.read` |
 
-## 9. Implementation Sequence
+`PermissionsGuard` fails closed: a route behind it that declares no
+permissions answers 403. Routes open to every signed-in user use
+`JwtAuthGuard` alone.
 
-1. RBAC architecture and permission conventions.
-2. Frontend design system and application shell.
-3. RBAC service and permission resolution.
-4. Permission decorator and guard.
-5. Protected RBAC endpoints.
-6. Role and permission management.
-7. Organization-aware authorization.
-8. Automated RBAC tests.
-9. Authentication and RBAC frontend integration.
+## 9. Safety Rules
+
+Every change to roles or assignments runs through
+`AuthorizationService.administerAccess`, which locks the organization row and
+then reads the actor's permissions again. Changes within one organization are
+therefore serialized, and no decision rests on access that was just revoked.
+
+- The system role `ADMIN` is the top administrator role. The last active user
+  who holds it cannot lose it. The name is reserved.
+- Nobody can assign or remove a role, add or remove a permission, or delete a
+  role, when that involves a permission they do not hold themselves.
+- System roles cannot be renamed or deleted, and their permissions are fixed.
+- `expectedRoleIds` and `expectedPermissionIds` are optional. When sent, an
+  edit based on an outdated view is rejected with 409.
+- Each change writes its audit row in the same transaction.
+
+Code that removes access in another way, such as deactivating a user, must
+also use `administerAccess` and `assertActiveAdministratorRemains`.
+
+Permissions are read from the database on every request and are not part of
+the access token, so changes take effect on the next request.
 
 ## 10. Future Considerations
 
 - Permission caching may be introduced after correctness is established.
 - Permission changes must not leave stale authorization decisions.
-- Audit logs should capture sensitive role and permission changes.
 - Multi-tenancy must be enforced consistently across all business modules.

@@ -47,12 +47,12 @@ interface DashboardOverview {
       total: number;
     };
   };
+  canViewActivity: boolean;
   recentActivity: {
     id: string;
     action: string;
     entity: string;
     entityId: string | null;
-    metadata: unknown;
     createdAt: string;
     user: {
       id: string;
@@ -185,8 +185,10 @@ function UnavailablePanel({
 
 function RecentActivity({
   activities,
+  canView,
 }: {
   activities: DashboardOverview["recentActivity"];
+  canView: boolean;
 }) {
   return (
     <section className="panel">
@@ -206,9 +208,13 @@ function RecentActivity({
               size={22}
               className="text-[var(--foreground-secondary)]"
             />
-            <p className="text-sm font-medium">No activity recorded</p>
+            <p className="text-sm font-medium">
+              {canView ? "No activity recorded" : "Activity is not available"}
+            </p>
             <p className="text-xs text-[var(--foreground-secondary)]">
-              Organization activity will appear here.
+              {canView
+                ? "Organization activity will appear here."
+                : "You do not have permission to view organization activity."}
             </p>
           </div>
         ) : (
@@ -437,7 +443,10 @@ export default function DashboardPage() {
 
       <div className="dashboard-grid">
         <DashboardChart />
-        <RecentActivity activities={dashboard.recentActivity} />
+        <RecentActivity
+          activities={dashboard.recentActivity}
+          canView={dashboard.canViewActivity}
+        />
       </div>
 
       <RecentOrders />

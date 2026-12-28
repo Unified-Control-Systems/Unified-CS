@@ -13,6 +13,8 @@ import {
   JwtAuthGuard,
 } from '../auth/guards/jwt-auth.guard.js';
 
+import { RequirePermissions } from './decorators/require-permissions.decorator.js';
+import { PermissionsGuard } from './guards/permissions.guard.js';
 import { AuthorizationService } from './authorization.service.js';
 
 interface AuthenticatedRequest extends Request {
@@ -41,5 +43,15 @@ export class AuthorizationController {
     return {
       permissions,
     };
+  }
+
+  /**
+   * Return the permissions a role can contain, for the role editor.
+   */
+  @Get('permissions')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('roles.read')
+  getPermissionCatalogue() {
+    return this.authorizationService.getPermissionCatalogue();
   }
 }

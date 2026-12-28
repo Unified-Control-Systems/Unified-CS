@@ -18,8 +18,10 @@ import {
   ShieldCheck,
   UserRound,
   X,
+  type LucideIcon,
 } from "lucide-react";
 
+import { usePermissions } from "@/lib/permissions";
 import type { DashboardUser } from "./app-shell";
 
 interface SidebarProps {
@@ -29,7 +31,17 @@ interface SidebarProps {
   organizationName?: string;
 }
 
-const navigation = [
+interface NavigationItem {
+  name: string;
+  href: string;
+  icon: LucideIcon;
+  /** Shown to users who have any of these. Omitted means everyone. */
+  anyOf?: string[];
+  /** Highlight for this exact address only, not the pages below it. */
+  exact?: boolean;
+}
+
+const navigation: { label: string; items: NavigationItem[] }[] = [
   {
     label: "OVERVIEW",
     items: [
@@ -43,11 +55,36 @@ const navigation = [
   {
     label: "WORKSPACE",
     items: [
-      { name: "Employees", href: "/employees", icon: Users },
-      { name: "CRM", href: "/crm", icon: Contact },
-      { name: "Inventory", href: "/inventory", icon: Package },
-      { name: "Sales", href: "/sales", icon: ShoppingCart },
-      { name: "Purchasing", href: "/purchasing", icon: Truck },
+      {
+        name: "Employees",
+        href: "/employees",
+        icon: Users,
+        anyOf: ["hr.read"],
+      },
+      {
+        name: "CRM",
+        href: "/crm",
+        icon: Contact,
+        anyOf: ["crm.read"],
+      },
+      {
+        name: "Inventory",
+        href: "/inventory",
+        icon: Package,
+        anyOf: ["inventory.read"],
+      },
+      {
+        name: "Sales",
+        href: "/sales",
+        icon: ShoppingCart,
+        anyOf: ["sales.read"],
+      },
+      {
+        name: "Purchasing",
+        href: "/purchasing",
+        icon: Truck,
+        anyOf: ["purchasing.read"],
+      },
       { name: "Finance", href: "/finance", icon: Wallet },
     ],
   },
@@ -64,9 +101,26 @@ const navigation = [
   {
     label: "ADMINISTRATION",
     items: [
-      { name: "Users & Roles", href: "/settings/users", icon: ShieldCheck },
+      {
+        name: "Users",
+        href: "/settings/users",
+        icon: Users,
+        anyOf: ["users.read"],
+      },
+      {
+        name: "Roles",
+        href: "/settings/roles",
+        icon: ShieldCheck,
+        anyOf: ["roles.read"],
+      },
       { name: "Organization", href: "/settings/organization", icon: Building2 },
-      { name: "Settings", href: "/settings", icon: Settings },
+      {
+        name: "Settings",
+        href: "/settings",
+        icon: Settings,
+        anyOf: ["users.read", "roles.read"],
+        exact: true,
+      },
     ],
   },
 ];
@@ -78,6 +132,20 @@ export function Sidebar({
   organizationName,
 }: SidebarProps) {
   const pathname = usePathname();
+  const access = usePermissions();
+
+  // If permissions cannot be loaded, show everything: the API still decides.
+  const isAllowed = ({ anyOf }: NavigationItem) =>
+    !anyOf || access.error !== null || anyOf.some(access.can);
+
+  const sections = navigation
+    .map((section) => ({
+      ...section,
+      items: section.items.filter(
+        (item) => access.loading || isAllowed(item),
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
 
   const fullName = currentUser
     ? `${currentUser.firstName} ${currentUser.lastName}`
@@ -135,7 +203,7 @@ export function Sidebar({
         </div>
 
         <nav className="sidebar-navigation">
-          {navigation.map((section) => (
+          {sections.map((section) => (
             <div className="navigation-section" key={section.label}>
               <p className="navigation-section-label">
                 {section.label}
@@ -145,8 +213,8 @@ export function Sidebar({
                 const Icon = item.icon;
 
                 const active =
-                  item.href === "/"
-                    ? pathname === "/"
+                  item.href === "/" || item.exact
+                    ? pathname === item.href
                     : pathname === item.href ||
                       pathname.startsWith(`${item.href}/`);
 
@@ -155,9 +223,12 @@ export function Sidebar({
                     key={item.href}
                     href={item.href}
                     onClick={onClose}
+                    aria-current={active ? "page" : undefined}
+                    // Hold the space until permissions are known, so that
+                    // nothing forbidden flashes and the layout stays still.
                     className={`navigation-link ${
                       active ? "navigation-link-active" : ""
-                    }`}
+                    } ${access.loading && item.anyOf ? "invisible" : ""}`}
                   >
                     <Icon size={18} strokeWidth={1.9} />
                     <span>{item.name}</span>

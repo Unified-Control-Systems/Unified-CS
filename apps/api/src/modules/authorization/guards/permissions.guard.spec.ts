@@ -53,21 +53,20 @@ describe('PermissionsGuard', () => {
     );
   });
 
-  it('should allow routes without permission metadata', async () => {
-    reflector.getAllAndOverride.mockReturnValue(
-      undefined,
-    );
+  it.each([undefined, []])(
+    'should reject routes that declare no permissions (%s)',
+    async (metadata) => {
+      reflector.getAllAndOverride.mockReturnValue(metadata);
 
-    const result = await guard.canActivate(
-      createContext() as never,
-    );
+      await expect(
+        guard.canActivate(createContext(authenticatedUser) as never),
+      ).rejects.toThrow(ForbiddenException);
 
-    expect(result).toBe(true);
-
-    expect(
-      authorizationService.hasPermissions,
-    ).not.toHaveBeenCalled();
-  });
+      expect(
+        authorizationService.hasPermissions,
+      ).not.toHaveBeenCalled();
+    },
+  );
 
   it('should reject requests without authenticated user context', async () => {
     reflector.getAllAndOverride.mockReturnValue([

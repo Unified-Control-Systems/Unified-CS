@@ -16,6 +16,7 @@ export interface DefaultRole {
   permissions: 'ALL' | readonly string[];
 }
 
+/** The system role that administers an organization. The last-admin rule relies on it. */
 export const ADMIN_ROLE_NAME = 'ADMIN';
 
 export const DEFAULT_PERMISSIONS: readonly DefaultPermission[] = [

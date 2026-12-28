@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../../common/database/prisma.service.js';
+import { AuthorizationService } from '../authorization/authorization.service.js';
 
 interface DashboardUser {
   userId: string;
@@ -12,7 +13,10 @@ interface DashboardUser {
 
 @Injectable()
 export class DashboardService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly authorizationService: AuthorizationService,
+  ) {}
 
   async getOverview(authenticatedUser: DashboardUser) {
     const { userId, organizationId } = authenticatedUser;
@@ -48,6 +52,14 @@ export class DashboardService {
         'User or organization is inactive or unavailable',
       );
     }
+
+    // Every signed-in user loads this overview, but the audit trail names
+    // people and their actions, so it needs an explicit permission.
+    const canViewActivity =
+      await this.authorizationService.hasPermissions(
+        { sub: userId, organizationId },
+        ['organization.read'],
+      );
 
     // Every organization-owned query is scoped by organizationId.
     const [
@@ -115,32 +127,33 @@ export class DashboardService {
         where: { organizationId },
       }),
 
-      // Sign-in events are frequent and would push business activity out of
-      // this short list.
-      this.prisma.auditLog.findMany({
-        where: {
-          organizationId,
-          NOT: { action: { startsWith: 'AUTH_' } },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 8,
-        select: {
-          id: true,
-          action: true,
-          entity: true,
-          entityId: true,
-          metadata: true,
-          createdAt: true,
-          user: {
+      canViewActivity
+        ? this.prisma.auditLog.findMany({
+            // Sign-in events are frequent and would push business activity
+            // out of this short list.
+            where: {
+              organizationId,
+              NOT: { action: { startsWith: 'AUTH_' } },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 8,
             select: {
               id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
+              action: true,
+              entity: true,
+              entityId: true,
+              createdAt: true,
+              user: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                },
+              },
             },
-          },
-        },
-      }),
+          })
+        : [],
 
       this.prisma.notification.count({
         where: {
@@ -183,6 +196,8 @@ export class DashboardService {
           total: totalRoles,
         },
       },
+
+      canViewActivity,
 
       recentActivity,
 

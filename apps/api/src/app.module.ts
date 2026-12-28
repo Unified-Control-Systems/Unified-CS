@@ -8,6 +8,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { AuthorizationModule } from './modules/authorization/authorization.module.js';
 import { RolesModule } from './modules/roles/roles.module.js';
+import { UsersModule } from './modules/users/users.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 
 import { HrModule } from './modules/hr/hr.module.js';
@@ -34,6 +35,7 @@ import { QueuesModule } from './common/queues/queues.module.js';
     NotificationsModule,
     AuthorizationModule,
     RolesModule,
+    UsersModule,
     OrganizationsModule,
     HrModule,
     CrmModule,

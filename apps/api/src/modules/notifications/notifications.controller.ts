@@ -3,6 +3,7 @@ import {
   Get,
   Patch,
   Param,
+  ParseUUIDPipe,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -34,7 +35,7 @@ export class NotificationsController {
 
   @Patch(':id/read')
   async markAsRead(
-    @Param('id') notificationId: string,
+    @Param('id', ParseUUIDPipe) notificationId: string,
     @Req() request: Request,
   ) {
     const user = request.user;
