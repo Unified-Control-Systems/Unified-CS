@@ -37,7 +37,7 @@ export class FilesController {
   @Get()
   @RequirePermissions('files.read')
   findAll(@Req() req: AuthenticatedRequest) {
-    return this.filesService.findAll(req.user.organizationId);
+    return this.filesService.findAll(req.user);
   }
 
   @Post('upload')
@@ -66,7 +66,7 @@ export class FilesController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { name, mimeType, stream } = await this.filesService.getDownloadStream(
-      req.user.organizationId,
+      req.user,
       id,
     );
     res.set({
@@ -82,10 +82,6 @@ export class FilesController {
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.filesService.deleteFile(
-      req.user.organizationId,
-      req.user.sub,
-      id,
-    );
+    return this.filesService.deleteFile(req.user, id);
   }
 }

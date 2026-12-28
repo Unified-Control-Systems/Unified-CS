@@ -6,6 +6,7 @@ import { FilesService } from './files.service.js';
 describe('FilesService', () => {
   const orgId = '11111111-1111-1111-1111-111111111111';
   const userId = '22222222-2222-2222-2222-222222222222';
+  const user = { sub: userId, organizationId: orgId };
 
   const mockPrisma = {
     file: {
@@ -29,11 +30,18 @@ describe('FilesService', () => {
     deleteObject: vi.fn(),
   };
 
+  const mockAuthorization = { hasPermissions: vi.fn() };
+
   let service: FilesService;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new FilesService(mockPrisma as never, mockStorage as never);
+    mockAuthorization.hasPermissions.mockResolvedValue(true);
+    service = new FilesService(
+      mockPrisma as never,
+      mockAuthorization as never,
+      mockStorage as never,
+    );
   });
 
   it('rejects unsupported MIME types', async () => {
@@ -77,7 +85,7 @@ describe('FilesService', () => {
   it('throws NotFoundException when downloading file outside organization', async () => {
     mockPrisma.file.findFirst.mockResolvedValueOnce(null);
 
-    await expect(service.getDownloadStream(orgId, 'file-other')).rejects.toThrow(
+    await expect(service.getDownloadStream(user, 'file-other')).rejects.toThrow(
       NotFoundException,
     );
   });
@@ -91,7 +99,7 @@ describe('FilesService', () => {
     });
     mockStorage.getObjectStream.mockResolvedValueOnce(Readable.from(['hello']));
 
-    const dl = await service.getDownloadStream(orgId, 'file-1');
+    const dl = await service.getDownloadStream(user, 'file-1');
     expect(dl.name).toBe('offer.pdf');
     expect(dl.mimeType).toBe('application/pdf');
   });

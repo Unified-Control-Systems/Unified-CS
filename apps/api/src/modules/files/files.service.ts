@@ -8,9 +8,16 @@ import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { PrismaService } from '../../common/database/prisma.service.js';
 import {
+  AuthorizationService,
+  type AuthorizationUser,
+} from '../authorization/authorization.service.js';
+import {
   STORAGE_PROVIDER,
   type StorageProvider,
 } from './storage/storage.interface.js';
+
+/** Needed, besides the files permissions, for files in employee records. */
+export const EMPLOYEE_FILES_PERMISSION = 'hr.read';
 
 export const ALLOWED_UPLOAD_MIME_TYPES = new Set([
   'application/pdf',
@@ -78,8 +85,25 @@ function serializeFile(file: {
 export class FilesService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly authorizationService: AuthorizationService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
   ) {}
+
+  /**
+   * The files this user may see. Employee documents (contracts, IDs, ...) are
+   * hidden from people without access to HR, as if they did not exist.
+   */
+  private async visibleTo(user: AuthorizationUser) {
+    const canReadEmployees = await this.authorizationService.hasPermissions(
+      user,
+      [EMPLOYEE_FILES_PERMISSION],
+    );
+    return {
+      organizationId: user.organizationId,
+      isActive: true,
+      ...(canReadEmployees ? {} : { employeeDocuments: { none: {} } }),
+    };
+  }
 
   async uploadFile(
     organizationId: string,
@@ -91,9 +115,7 @@ export class FilesService {
     }
 
     if (!ALLOWED_UPLOAD_MIME_TYPES.has(file.mimetype)) {
-      throw new BadRequestException(
-        `Unsupported file type: ${file.mimetype}`,
-      );
+      throw new BadRequestException(`Unsupported file type: ${file.mimetype}`);
     }
 
     const safeName = sanitizeFileName(file.originalname);
@@ -127,16 +149,20 @@ export class FilesService {
         action: 'FILE_UPLOADED',
         entity: 'File',
         entityId: record.id,
-        metadata: { name: record.name, mimeType: record.mimeType, size: file.size },
+        metadata: {
+          name: record.name,
+          mimeType: record.mimeType,
+          size: file.size,
+        },
       },
     });
 
     return serializeFile(record);
   }
 
-  async findAll(organizationId: string): Promise<SerializedFileRecord[]> {
+  async findAll(user: AuthorizationUser): Promise<SerializedFileRecord[]> {
     const records = await this.prisma.file.findMany({
-      where: { organizationId, isActive: true },
+      where: await this.visibleTo(user),
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
@@ -144,7 +170,7 @@ export class FilesService {
   }
 
   async getDownloadStream(
-    organizationId: string,
+    user: AuthorizationUser,
     id: string,
   ): Promise<{
     name: string;
@@ -152,7 +178,7 @@ export class FilesService {
     stream: Readable;
   }> {
     const file = await this.prisma.file.findFirst({
-      where: { id, organizationId, isActive: true },
+      where: { id, ...(await this.visibleTo(user)) },
     });
     if (!file) {
       throw new NotFoundException('File not found');
@@ -166,9 +192,10 @@ export class FilesService {
     };
   }
 
-  async deleteFile(organizationId: string, userId: string, id: string) {
+  async deleteFile(user: AuthorizationUser, id: string) {
+    const { organizationId, sub: userId } = user;
     const file = await this.prisma.file.findFirst({
-      where: { id, organizationId, isActive: true },
+      where: { id, ...(await this.visibleTo(user)) },
     });
     if (!file) {
       throw new NotFoundException('File not found');

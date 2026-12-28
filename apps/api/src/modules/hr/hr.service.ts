@@ -321,7 +321,14 @@ export class HrService {
 
   async deleteEmployee(organizationId: string, id: string) {
     await this.assertEmployeeInOrg(organizationId, id);
-    await this.prisma.employee.delete({ where: { id } });
+    await this.prisma.$transaction(async (tx) => {
+      const documents = await tx.employeeDocument.findMany({
+        where: { organizationId, employeeId: id },
+        select: { fileId: true },
+      });
+      await tx.employee.delete({ where: { id } });
+      await this.retireDocumentFiles(tx, organizationId, documents);
+    });
     return { deleted: true, id };
   }
 
@@ -661,7 +668,31 @@ export class HrService {
     });
     if (!doc) throw new NotFoundException('Employee document not found');
 
-    await this.prisma.employeeDocument.delete({ where: { id: documentId } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.employeeDocument.delete({ where: { id: documentId } });
+      await this.retireDocumentFiles(tx, organizationId, [doc]);
+    });
     return { deleted: true, id: documentId };
+  }
+
+  /**
+   * Withdraws files that no employee document uses any more. Otherwise they
+   * would become ordinary files that everyone with files.read can open.
+   */
+  private async retireDocumentFiles(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    documents: Array<{ fileId: string | null }>,
+  ) {
+    const fileIds = documents.flatMap(({ fileId }) => fileId ?? []);
+    if (fileIds.length === 0) return;
+    await tx.file.updateMany({
+      where: {
+        id: { in: fileIds },
+        organizationId,
+        employeeDocuments: { none: {} },
+      },
+      data: { isActive: false },
+    });
   }
 }
