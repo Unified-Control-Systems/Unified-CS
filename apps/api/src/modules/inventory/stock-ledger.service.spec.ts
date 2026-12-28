@@ -11,11 +11,12 @@ describe('StockLedgerService', () => {
   const userId = '44444444-4444-4444-4444-444444444444';
 
   const mockTx = {
+    $queryRaw: vi.fn(),
     product: { findFirst: vi.fn() },
     warehouse: { findFirst: vi.fn() },
     stock: {
-      findUnique: vi.fn(),
-      create: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      createMany: vi.fn(),
       update: vi.fn(),
     },
     stockMovement: { create: vi.fn() },
@@ -32,6 +33,7 @@ describe('StockLedgerService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     service = new StockLedgerService({} as never, mockQueues as never);
+    mockTx.$queryRaw.mockResolvedValue([{ id: 'stk-1' }]);
     mockTx.product.findFirst.mockResolvedValue({
       id: productId,
       name: 'Barcode Scanner',
@@ -63,7 +65,7 @@ describe('StockLedgerService', () => {
   });
 
   it('prevents reducing stock below zero or reserved quantity', async () => {
-    mockTx.stock.findUnique.mockResolvedValueOnce({
+    mockTx.stock.findUniqueOrThrow.mockResolvedValueOnce({
       id: 'stk-1',
       quantityOnHand: 10,
       quantityReserved: 6,
@@ -83,7 +85,7 @@ describe('StockLedgerService', () => {
   });
 
   it('reserves and fulfills stock while generating low-stock notification', async () => {
-    mockTx.stock.findUnique.mockResolvedValueOnce({
+    mockTx.stock.findUniqueOrThrow.mockResolvedValueOnce({
       id: 'stk-1',
       quantityOnHand: 8,
       quantityReserved: 2,
@@ -117,7 +119,7 @@ describe('StockLedgerService', () => {
       }),
     );
 
-    mockTx.stock.findUnique.mockResolvedValueOnce({
+    mockTx.stock.findUniqueOrThrow.mockResolvedValueOnce({
       id: 'stk-1',
       quantityOnHand: 8,
       quantityReserved: 5,
@@ -143,5 +145,20 @@ describe('StockLedgerService', () => {
 
     expect(fulfilled.stock.quantityOnHand).toBe(5);
     expect(fulfilled.stock.quantityReserved).toBe(2);
+  });
+
+  it('locks each stock row once, in the same order for every caller', async () => {
+    const lockedProducts = async (productIds: string[]) => {
+      mockTx.$queryRaw.mockClear();
+      await service.lockStocks(
+        mockTx as never,
+        orgId,
+        productIds.map((id) => ({ productId: id, warehouseId })),
+      );
+      return mockTx.$queryRaw.mock.calls.map((call) => call[2] as string);
+    };
+
+    expect(await lockedProducts(['b', 'a', 'b'])).toEqual(['a', 'b']);
+    expect(await lockedProducts(['a', 'b'])).toEqual(['a', 'b']);
   });
 });

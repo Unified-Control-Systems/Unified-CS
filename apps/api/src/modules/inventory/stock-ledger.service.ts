@@ -41,6 +41,7 @@ export class StockLedgerService {
     @Optional() private readonly queuesService?: QueuesService,
   ) {}
 
+  /** Returns the stock row locked for the rest of the transaction. */
   async getOrCreateStock(
     tx: PrismaTx,
     organizationId: string,
@@ -65,7 +66,9 @@ export class StockLedgerService {
       throw new NotFoundException('Warehouse not found');
     }
 
-    const existing = await tx.stock.findUnique({
+    await this.lockStockRow(tx, organizationId, productId, warehouseId);
+
+    const stock = await tx.stock.findUniqueOrThrow({
       where: {
         organizationId_productId_warehouseId: {
           organizationId,
@@ -75,21 +78,51 @@ export class StockLedgerService {
       },
     });
 
-    if (existing) {
-      return { stock: existing, product, warehouse };
+    return { stock, product, warehouse };
+  }
+
+  /**
+   * Locks the stock rows of a multi-line operation up front, always in the same
+   * order, so that two operations sharing products cannot deadlock.
+   * Call this before the first stock change of any operation touching more than
+   * one stock row.
+   */
+  async lockStocks(
+    tx: PrismaTx,
+    organizationId: string,
+    rows: Array<{ productId: string; warehouseId: string }>,
+  ): Promise<void> {
+    const keys = new Set(
+      rows.map((row) => `${row.productId}:${row.warehouseId}`),
+    );
+    for (const key of [...keys].sort()) {
+      const [productId, warehouseId] = key.split(':');
+      await this.lockStockRow(tx, organizationId, productId, warehouseId);
     }
+  }
 
-    const created = await tx.stock.create({
-      data: {
-        organizationId,
-        productId,
-        warehouseId,
-        quantityOnHand: 0,
-        quantityReserved: 0,
-      },
+  /** Locks a stock row until the transaction ends, creating it when missing. */
+  private async lockStockRow(
+    tx: PrismaTx,
+    organizationId: string,
+    productId: string,
+    warehouseId: string,
+  ): Promise<void> {
+    const lock = () => tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Stock"
+      WHERE "organizationId" = ${organizationId}::uuid
+        AND "productId" = ${productId}::uuid
+        AND "warehouseId" = ${warehouseId}::uuid
+      FOR UPDATE`;
+
+    if ((await lock()).length > 0) return;
+
+    // ON CONFLICT DO NOTHING: a concurrent first movement may create it first.
+    await tx.stock.createMany({
+      data: [{ organizationId, productId, warehouseId }],
+      skipDuplicates: true,
     });
-
-    return { stock: created, product, warehouse };
+    await lock();
   }
 
   async applyOnHandDelta(tx: PrismaTx, params: ApplyOnHandDeltaParams) {

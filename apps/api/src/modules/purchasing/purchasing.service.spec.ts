@@ -16,12 +16,13 @@ describe('PurchasingService', () => {
   const productId = '55555555-5555-5555-5555-555555555555';
 
   const mockTx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     purchaseRequest: { update: vi.fn() },
     purchaseOrder: { findFirst: vi.fn(), update: vi.fn() },
     purchaseOrderItem: { update: vi.fn(), findMany: vi.fn() },
     goodsReceipt: { create: vi.fn() },
     supplierInvoice: { findFirst: vi.fn(), update: vi.fn() },
-    supplierPayment: { create: vi.fn() },
+    supplierPayment: { create: vi.fn(), aggregate: vi.fn() },
     auditLog: { create: vi.fn() },
   };
 
@@ -33,6 +34,7 @@ describe('PurchasingService', () => {
   };
 
   const mockStockLedger = {
+    lockStocks: vi.fn(),
     applyOnHandDelta: vi.fn(),
   };
 
@@ -143,6 +145,9 @@ describe('PurchasingService', () => {
       totalAmount: 500,
       paidAmount: 0,
       status: SupplierInvoiceStatus.PENDING,
+    });
+    mockTx.supplierPayment.aggregate.mockResolvedValueOnce({
+      _sum: { amount: null },
     });
     mockTx.supplierPayment.create.mockResolvedValueOnce({ id: 'spay-1' });
     mockTx.supplierInvoice.update.mockResolvedValueOnce({
