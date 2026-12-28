@@ -37,9 +37,12 @@ export class PermissionsGuard implements CanActivate {
         ],
       );
 
-    // Routes without permission metadata are unaffected.
+    // Fail closed: a route behind this guard that declares no permissions is
+    // a mistake. Routes open to every signed-in user use JwtAuthGuard alone.
     if (!requiredPermissions?.length) {
-      return true;
+      throw new ForbiddenException(
+        'No permissions are declared for this resource',
+      );
     }
 
     const request = context
