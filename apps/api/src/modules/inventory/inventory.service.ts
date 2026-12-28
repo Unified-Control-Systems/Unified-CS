@@ -10,6 +10,7 @@ import {
   StockTransferStatus,
 } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
+import { generateDocumentNumber } from '../../common/utils/document-number.js';
 import { lockTenantRow } from '../../common/database/row-lock.js';
 import {
   CreateCategoryDto,
@@ -677,7 +678,7 @@ export class InventoryService {
       }
     }
 
-    const transferNumber = `TRF-${Date.now().toString(36).toUpperCase()}`;
+    const transferNumber = generateDocumentNumber('TRF');
 
     return this.prisma.stockTransfer.create({
       data: {

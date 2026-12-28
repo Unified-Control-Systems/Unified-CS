@@ -17,6 +17,7 @@ import {
 import { PrismaService } from '../../common/database/prisma.service.js';
 import { lockTenantRow } from '../../common/database/row-lock.js';
 import { QueuesService } from '../../common/queues/queues.service.js';
+import { generateDocumentNumber } from '../../common/utils/document-number.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
 import {
   ConvertQuotationDto,
@@ -30,12 +31,6 @@ import {
 
 function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
-}
-
-function generateDocumentNumber(prefix: string): string {
-  const stamp = Date.now().toString(36).toUpperCase();
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `${prefix}-${stamp}-${rand}`;
 }
 
 @Injectable()
@@ -209,36 +204,95 @@ export class SalesService {
     id: string,
     dto: UpdateQuotationDto,
   ) {
-    const existing = await this.prisma.quotation.findFirst({
-      where: { id, organizationId },
-    });
-    if (!existing) throw new NotFoundException('Quotation not found');
+    return this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'Quotation', organizationId, id);
+      const existing = await tx.quotation.findFirst({
+        where: { id, organizationId },
+      });
+      if (!existing) throw new NotFoundException('Quotation not found');
 
-    const taxAmount =
-      dto.taxAmount !== undefined ? roundMoney(dto.taxAmount) : undefined;
-    const totalAmount =
-      taxAmount !== undefined
-        ? roundMoney(Number(existing.subtotal) + taxAmount)
-        : undefined;
+      // An order was built from these terms. Notes can still be edited.
+      if (
+        dto.status !== undefined ||
+        dto.taxAmount !== undefined ||
+        dto.validUntil !== undefined
+      ) {
+        await this.assertQuotationNotOrdered(tx, organizationId, existing);
+      }
 
-    return this.prisma.quotation.update({
-      where: { id },
-      data: {
-        status: dto.status,
-        validUntil: dto.validUntil ? new Date(dto.validUntil) : undefined,
-        taxAmount,
-        totalAmount,
-        notes: dto.notes?.trim(),
-      },
-      include: {
-        customer: { select: { id: true, name: true } },
-        items: {
-          include: {
-            product: { select: { id: true, sku: true, name: true } },
+      const taxAmount =
+        dto.taxAmount !== undefined ? roundMoney(dto.taxAmount) : undefined;
+      const totalAmount =
+        taxAmount !== undefined
+          ? roundMoney(Number(existing.subtotal) + taxAmount)
+          : undefined;
+
+      return tx.quotation.update({
+        where: { id },
+        data: {
+          status: dto.status,
+          validUntil: dto.validUntil ? new Date(dto.validUntil) : undefined,
+          taxAmount,
+          totalAmount,
+          notes: dto.notes?.trim(),
+        },
+        include: {
+          customer: { select: { id: true, name: true } },
+          items: {
+            include: {
+              product: { select: { id: true, sku: true, name: true } },
+            },
           },
         },
-      },
+      });
     });
+  }
+
+  /** A quotation leads to one order; it is free again once that is cancelled. */
+  private async assertQuotationNotOrdered(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    quotation: { id: string; quotationNumber: string },
+  ) {
+    const order = await tx.salesOrder.findFirst({
+      where: {
+        organizationId,
+        quotationId: quotation.id,
+        status: { not: SalesOrderStatus.CANCELLED },
+      },
+      select: { orderNumber: true },
+    });
+    if (order) {
+      throw new ConflictException(
+        `Quotation ${quotation.quotationNumber} already has a sales order (${order.orderNumber})`,
+      );
+    }
+  }
+
+  /** Locks a quotation and checks that an order may be created from it. */
+  private async lockQuotationForOrder(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    id: string,
+  ) {
+    await lockTenantRow(tx, 'Quotation', organizationId, id);
+    const quotation = await tx.quotation.findFirst({
+      where: { id, organizationId },
+      include: { items: true },
+    });
+    if (!quotation) throw new NotFoundException('Quotation not found');
+
+    if (
+      quotation.status === QuotationStatus.REJECTED ||
+      quotation.status === QuotationStatus.EXPIRED
+    ) {
+      throw new BadRequestException(
+        `Cannot convert quotation in ${quotation.status} status`,
+      );
+    }
+
+    await this.assertQuotationNotOrdered(tx, organizationId, quotation);
+    return quotation;
   }
 
   async convertQuotationToOrder(
@@ -250,20 +304,11 @@ export class SalesService {
     await this.assertWarehouseInOrg(organizationId, dto.warehouseId);
 
     return this.prisma.$transaction(async (tx) => {
-      const quotation = await tx.quotation.findFirst({
-        where: { id, organizationId },
-        include: { items: true },
-      });
-      if (!quotation) throw new NotFoundException('Quotation not found');
-
-      if (
-        quotation.status === QuotationStatus.REJECTED ||
-        quotation.status === QuotationStatus.EXPIRED
-      ) {
-        throw new BadRequestException(
-          `Cannot convert quotation in ${quotation.status} status`,
-        );
-      }
+      const quotation = await this.lockQuotationForOrder(
+        tx,
+        organizationId,
+        id,
+      );
 
       const order = await tx.salesOrder.create({
         data: {
@@ -360,40 +405,59 @@ export class SalesService {
     const taxAmount = roundMoney(dto.taxAmount ?? 0);
     const totalAmount = roundMoney(subtotal + taxAmount);
 
-    return this.prisma.salesOrder.create({
-      data: {
-        organizationId,
-        orderNumber: generateDocumentNumber('SO'),
-        customerId: dto.customerId,
-        warehouseId: dto.warehouseId,
-        quotationId: dto.quotationId,
-        expectedDeliveryDate: dto.expectedDeliveryDate
-          ? new Date(dto.expectedDeliveryDate)
-          : undefined,
-        subtotal,
-        taxAmount,
-        totalAmount,
-        notes: dto.notes?.trim(),
-        createdById: userId,
-        items: {
-          create: resolved.map((item) => ({
-            organizationId,
-            productId: item.productId,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice,
-            lineTotal: item.lineTotal,
-          })),
-        },
-      },
-      include: {
-        customer: { select: { id: true, name: true } },
-        warehouse: { select: { id: true, code: true, name: true } },
-        items: {
-          include: {
-            product: { select: { id: true, sku: true, name: true } },
+    return this.prisma.$transaction(async (tx) => {
+      if (dto.quotationId) {
+        const quotation = await this.lockQuotationForOrder(
+          tx,
+          organizationId,
+          dto.quotationId,
+        );
+        if (quotation.customerId !== dto.customerId) {
+          throw new BadRequestException(
+            'The quotation belongs to another customer',
+          );
+        }
+        await tx.quotation.update({
+          where: { id: quotation.id },
+          data: { status: QuotationStatus.ACCEPTED },
+        });
+      }
+
+      return tx.salesOrder.create({
+        data: {
+          organizationId,
+          orderNumber: generateDocumentNumber('SO'),
+          customerId: dto.customerId,
+          warehouseId: dto.warehouseId,
+          quotationId: dto.quotationId,
+          expectedDeliveryDate: dto.expectedDeliveryDate
+            ? new Date(dto.expectedDeliveryDate)
+            : undefined,
+          subtotal,
+          taxAmount,
+          totalAmount,
+          notes: dto.notes?.trim(),
+          createdById: userId,
+          items: {
+            create: resolved.map((item) => ({
+              organizationId,
+              productId: item.productId,
+              quantity: item.quantity,
+              unitPrice: item.unitPrice,
+              lineTotal: item.lineTotal,
+            })),
           },
         },
-      },
+        include: {
+          customer: { select: { id: true, name: true } },
+          warehouse: { select: { id: true, code: true, name: true } },
+          items: {
+            include: {
+              product: { select: { id: true, sku: true, name: true } },
+            },
+          },
+        },
+      });
     });
   }
 
@@ -591,6 +655,13 @@ export class SalesService {
         );
       }
 
+      await this.assertNotInvoiced(
+        tx,
+        organizationId,
+        order,
+        'Void the invoice before cancelling the order',
+      );
+
       if (order.status === SalesOrderStatus.CONFIRMED) {
         const activeReservations = order.reservations.filter(
           (res) => res.status === StockReservationStatus.ACTIVE,
@@ -646,6 +717,28 @@ export class SalesService {
     });
   }
 
+  /** The caller must hold the lock on the sales order row. */
+  private async assertNotInvoiced(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    order: { id: string; orderNumber: string },
+    advice?: string,
+  ) {
+    const existing = await tx.salesInvoice.findFirst({
+      where: {
+        organizationId,
+        salesOrderId: order.id,
+        status: { not: SalesInvoiceStatus.VOID },
+      },
+      select: { invoiceNumber: true },
+    });
+    if (existing) {
+      throw new ConflictException(
+        `Sales order ${order.orderNumber} is already invoiced (${existing.invoiceNumber})${advice ? `. ${advice}` : ''}`,
+      );
+    }
+  }
+
   async createInvoice(
     organizationId: string,
     userId: string,
@@ -672,19 +765,7 @@ export class SalesService {
           );
         }
 
-        const existing = await tx.salesInvoice.findFirst({
-          where: {
-            organizationId,
-            salesOrderId: order.id,
-            status: { not: SalesInvoiceStatus.VOID },
-          },
-          select: { invoiceNumber: true },
-        });
-        if (existing) {
-          throw new ConflictException(
-            `Sales order ${order.orderNumber} is already invoiced (${existing.invoiceNumber})`,
-          );
-        }
+        await this.assertNotInvoiced(tx, organizationId, order);
 
         customerId = order.customerId;
         if (dto.subtotal === undefined) subtotal = Number(order.subtotal);
@@ -742,6 +823,45 @@ export class SalesService {
       });
 
       return invoice;
+    });
+  }
+
+  /** Voids an invoice raised by mistake. One with payments must stand. */
+  async voidInvoice(organizationId: string, userId: string, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'SalesInvoice', organizationId, id);
+      const invoice = await tx.salesInvoice.findFirst({
+        where: { id, organizationId },
+        include: { _count: { select: { payments: true } } },
+      });
+      if (!invoice) throw new NotFoundException('Sales invoice not found');
+      if (invoice.status === SalesInvoiceStatus.VOID) {
+        throw new BadRequestException('Sales invoice is already void');
+      }
+      if (invoice._count.payments > 0) {
+        throw new ConflictException(
+          'An invoice with recorded payments cannot be voided',
+        );
+      }
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SALES_INVOICE_VOIDED',
+          entity: 'SalesInvoice',
+          entityId: id,
+          metadata: {
+            invoiceNumber: invoice.invoiceNumber,
+            previousStatus: invoice.status,
+          },
+        },
+      });
+
+      return tx.salesInvoice.update({
+        where: { id },
+        data: { status: SalesInvoiceStatus.VOID },
+      });
     });
   }
 

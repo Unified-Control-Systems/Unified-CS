@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
@@ -17,6 +18,7 @@ import {
 import { PrismaService } from '../../common/database/prisma.service.js';
 import { lockTenantRow } from '../../common/database/row-lock.js';
 import { QueuesService } from '../../common/queues/queues.service.js';
+import { generateDocumentNumber } from '../../common/utils/document-number.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
 import {
   CreateGoodsReceiptDto,
@@ -29,12 +31,6 @@ import {
 
 function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
-}
-
-function generateDocNumber(prefix: string): string {
-  const stamp = Date.now().toString(36).toUpperCase();
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `${prefix}-${stamp}-${rand}`;
 }
 
 @Injectable()
@@ -128,7 +124,7 @@ export class PurchasingService {
     return this.prisma.purchaseRequest.create({
       data: {
         organizationId,
-        requestNumber: generateDocNumber('PR'),
+        requestNumber: generateDocumentNumber('PR'),
         requestedById: userId,
         status: PurchaseRequestStatus.DRAFT,
         neededByDate: dto.neededByDate ? new Date(dto.neededByDate) : undefined,
@@ -158,68 +154,50 @@ export class PurchasingService {
     });
   }
 
-  async submitRequest(organizationId: string, id: string) {
-    const request = await this.prisma.purchaseRequest.findFirst({
+  /** Locks the request and checks its status while holding the lock. */
+  private async lockRequest(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    id: string,
+    expected: PurchaseRequestStatus,
+    action: string,
+  ) {
+    await lockTenantRow(tx, 'PurchaseRequest', organizationId, id);
+    const request = await tx.purchaseRequest.findFirst({
       where: { id, organizationId },
     });
     if (!request) throw new NotFoundException('Purchase request not found');
-    if (request.status !== PurchaseRequestStatus.DRAFT) {
+    if (request.status !== expected) {
       throw new BadRequestException(
-        `Only DRAFT purchase requests can be submitted (current: ${request.status})`,
+        `Only ${expected} purchase requests can be ${action} (current: ${request.status})`,
       );
     }
+    return request;
+  }
 
-    return this.prisma.purchaseRequest.update({
-      where: { id },
-      data: { status: PurchaseRequestStatus.SUBMITTED },
+  async submitRequest(organizationId: string, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockRequest(
+        tx,
+        organizationId,
+        id,
+        PurchaseRequestStatus.DRAFT,
+        'submitted',
+      );
+      return tx.purchaseRequest.update({
+        where: { id },
+        data: { status: PurchaseRequestStatus.SUBMITTED },
+      });
     });
   }
 
   async approveRequest(organizationId: string, userId: string, id: string) {
-    const request = await this.prisma.purchaseRequest.findFirst({
-      where: { id, organizationId },
-    });
-    if (!request) throw new NotFoundException('Purchase request not found');
-    if (request.status !== PurchaseRequestStatus.SUBMITTED) {
-      throw new BadRequestException(
-        `Only SUBMITTED purchase requests can be approved (current: ${request.status})`,
-      );
-    }
-
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.purchaseRequest.update({
-        where: { id },
-        data: {
-          status: PurchaseRequestStatus.APPROVED,
-          approvedById: userId,
-          approvedAt: new Date(),
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          organizationId,
-          userId,
-          action: 'PURCHASE_REQUEST_APPROVED',
-          entity: 'PurchaseRequest',
-          entityId: id,
-          metadata: { requestNumber: request.requestNumber },
-        },
-      });
-
-      return updated;
-    });
-
-    this.emitAuditEvent(
+    return this.reviewRequest(
       organizationId,
       userId,
-      'PURCHASE_REQUEST_APPROVED',
-      'PurchaseRequest',
       id,
-      { requestNumber: request.requestNumber },
+      PurchaseRequestStatus.APPROVED,
     );
-
-    return updated;
   }
 
   async rejectRequest(
@@ -228,25 +206,67 @@ export class PurchasingService {
     id: string,
     dto: RejectPurchaseRequestDto,
   ) {
-    const request = await this.prisma.purchaseRequest.findFirst({
-      where: { id, organizationId },
-    });
-    if (!request) throw new NotFoundException('Purchase request not found');
-    if (request.status !== PurchaseRequestStatus.SUBMITTED) {
-      throw new BadRequestException(
-        `Only SUBMITTED purchase requests can be rejected (current: ${request.status})`,
-      );
-    }
+    return this.reviewRequest(
+      organizationId,
+      userId,
+      id,
+      PurchaseRequestStatus.REJECTED,
+      dto.rejectionReason?.trim(),
+    );
+  }
 
-    return this.prisma.purchaseRequest.update({
-      where: { id },
-      data: {
-        status: PurchaseRequestStatus.REJECTED,
-        approvedById: userId,
-        approvedAt: new Date(),
-        rejectionReason: dto.rejectionReason?.trim(),
-      },
+  private async reviewRequest(
+    organizationId: string,
+    userId: string,
+    id: string,
+    status: 'APPROVED' | 'REJECTED',
+    rejectionReason?: string,
+  ) {
+    const action = `PURCHASE_REQUEST_${status}`;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const request = await this.lockRequest(
+        tx,
+        organizationId,
+        id,
+        PurchaseRequestStatus.SUBMITTED,
+        status.toLowerCase(),
+      );
+      if (request.requestedById === userId) {
+        throw new ForbiddenException(
+          'You cannot review your own purchase request',
+        );
+      }
+
+      const reviewed = await tx.purchaseRequest.update({
+        where: { id },
+        data: {
+          status,
+          approvedById: userId,
+          approvedAt: new Date(),
+          rejectionReason,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action,
+          entity: 'PurchaseRequest',
+          entityId: id,
+          metadata: { requestNumber: request.requestNumber },
+        },
+      });
+
+      return reviewed;
     });
+
+    this.emitAuditEvent(organizationId, userId, action, 'PurchaseRequest', id, {
+      requestNumber: updated.requestNumber,
+    });
+
+    return updated;
   }
 
   // ---------------------------------------------------------------------------
@@ -328,7 +348,7 @@ export class PurchasingService {
     return this.prisma.purchaseOrder.create({
       data: {
         organizationId,
-        poNumber: generateDocNumber('PO'),
+        poNumber: generateDocumentNumber('PO'),
         supplierId: dto.supplierId,
         warehouseId: dto.warehouseId,
         purchaseRequestId: dto.purchaseRequestId,
@@ -490,7 +510,7 @@ export class PurchasingService {
       const receipt = await tx.goodsReceipt.create({
         data: {
           organizationId,
-          receiptNumber: generateDocNumber('GRN'),
+          receiptNumber: generateDocumentNumber('GRN'),
           purchaseOrderId: po.id,
           warehouseId: po.warehouseId,
           receivedById: userId,
@@ -685,10 +705,12 @@ export class PurchasingService {
       }
 
       const invoiceNumber =
-        dto.invoiceNumber?.trim().toUpperCase() || generateDocNumber('SINV');
+        dto.invoiceNumber?.trim().toUpperCase() || generateDocumentNumber('SINV');
 
       const duplicate = await tx.supplierInvoice.findUnique({
-        where: { organizationId_invoiceNumber: { organizationId, invoiceNumber } },
+        where: {
+          organizationId_invoiceNumber: { organizationId, invoiceNumber },
+        },
       });
       if (duplicate) {
         throw new ConflictException(
@@ -789,7 +811,7 @@ export class PurchasingService {
           organizationId,
           supplierInvoiceId: invoice.id,
           supplierId: invoice.supplierId,
-          paymentNumber: generateDocNumber('SPAY'),
+          paymentNumber: generateDocumentNumber('SPAY'),
           amount,
           method: dto.method ?? PaymentMethod.BANK_TRANSFER,
           reference: dto.reference?.trim(),

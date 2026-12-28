@@ -4,6 +4,7 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -158,7 +159,8 @@ export class CreateSalesInvoiceDto {
   taxAmount?: number;
 
   @IsOptional()
-  @IsEnum(SalesInvoiceStatus)
+  // The other statuses follow from recorded payments or voiding.
+  @IsIn([SalesInvoiceStatus.DRAFT, SalesInvoiceStatus.ISSUED])
   status?: SalesInvoiceStatus;
 
   @IsOptional()

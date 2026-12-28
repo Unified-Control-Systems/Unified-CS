@@ -160,6 +160,19 @@ export class SalesController {
     );
   }
 
+  @Post('invoices/:id/void')
+  @RequirePermissions('sales.invoice')
+  voidInvoice(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.salesService.voidInvoice(
+      req.user.organizationId,
+      req.user.sub,
+      id,
+    );
+  }
+
   @Post('invoices/:id/payments')
   @RequirePermissions('sales.invoice')
   recordPayment(

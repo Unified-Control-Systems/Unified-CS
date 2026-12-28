@@ -141,9 +141,35 @@ describe('Inventory, Sales & Purchasing Workflows (e2e)', () => {
       .set('Authorization', `Bearer ${authA.accessToken}`)
       .expect(201);
 
+    // The requester may not approve it; a colleague must.
     await request(server)
       .post(`/api/v1/purchasing/requests/${prRes.body.id}/approve`)
       .set('Authorization', `Bearer ${authA.accessToken}`)
+      .expect(403);
+
+    const { passwordHash } = await ctx.prisma.user.findUniqueOrThrow({
+      where: { id: tenantA.userId },
+    });
+    await ctx.prisma.user.create({
+      data: {
+        organizationId: tenantA.organizationId,
+        email: 'approver.a@unified-cs.local',
+        passwordHash,
+        firstName: 'Second',
+        lastName: 'Approver',
+        status: 'ACTIVE',
+        roles: { create: { roleId: tenantA.roleId } },
+      },
+    });
+    const approver = await loginViaHttp(
+      ctx.app,
+      tenantA.organizationSlug,
+      'approver.a@unified-cs.local',
+      'Password@12345',
+    );
+    await request(server)
+      .post(`/api/v1/purchasing/requests/${prRes.body.id}/approve`)
+      .set('Authorization', `Bearer ${approver.accessToken}`)
       .expect(201);
 
     const poRes = await request(server)

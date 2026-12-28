@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -17,7 +17,7 @@ describe('PurchasingService', () => {
 
   const mockTx = {
     $queryRaw: vi.fn().mockResolvedValue([]),
-    purchaseRequest: { update: vi.fn() },
+    purchaseRequest: { findFirst: vi.fn(), update: vi.fn() },
     purchaseOrder: { findFirst: vi.fn(), update: vi.fn() },
     purchaseOrderItem: { update: vi.fn(), findMany: vi.fn() },
     goodsReceipt: { create: vi.fn() },
@@ -27,7 +27,6 @@ describe('PurchasingService', () => {
   };
 
   const mockPrisma = {
-    purchaseRequest: { findFirst: vi.fn(), update: vi.fn() },
     supplier: { findFirst: vi.fn() },
     warehouse: { findFirst: vi.fn() },
     $transaction: vi.fn((cb: (tx: typeof mockTx) => unknown) => cb(mockTx)),
@@ -54,9 +53,10 @@ describe('PurchasingService', () => {
   });
 
   it('approves submitted purchase request and writes audit log', async () => {
-    mockPrisma.purchaseRequest.findFirst.mockResolvedValueOnce({
+    mockTx.purchaseRequest.findFirst.mockResolvedValueOnce({
       id: 'pr-1',
       requestNumber: 'PR-1',
+      requestedById: 'someone-else',
       status: PurchaseRequestStatus.SUBMITTED,
     });
     mockTx.purchaseRequest.update.mockResolvedValueOnce({
@@ -75,6 +75,23 @@ describe('PurchasingService', () => {
       }),
     );
   });
+
+  it.each(['approveRequest', 'rejectRequest'] as const)(
+    "%s refuses to review the reviewer's own request",
+    async (method) => {
+      mockTx.purchaseRequest.findFirst.mockResolvedValueOnce({
+        id: 'pr-1',
+        requestNumber: 'PR-1',
+        requestedById: userId,
+        status: PurchaseRequestStatus.SUBMITTED,
+      });
+
+      await expect(service[method](orgId, userId, 'pr-1', {})).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(mockTx.purchaseRequest.update).not.toHaveBeenCalled();
+    },
+  );
 
   it('receives partial goods receipt, increases stock, and marks PO PARTIALLY_RECEIVED', async () => {
     mockTx.purchaseOrder.findFirst.mockResolvedValueOnce({
