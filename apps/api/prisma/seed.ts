@@ -2,6 +2,11 @@ import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import bcrypt from 'bcrypt';
+import {
+  DEFAULT_PERMISSIONS as PERMISSIONS,
+  DEFAULT_ROLES as ROLES,
+  permissionKeysForRole,
+} from '../src/modules/authorization/default-access.js';
 
 const connectionString = process.env.DATABASE_URL;
 
@@ -16,232 +21,6 @@ const adapter = new PrismaPg({
 const prisma = new PrismaClient({
   adapter,
 });
-
-const PERMISSIONS = [
-  {
-    resource: 'organization',
-    action: 'read',
-    description: 'View organization information',
-  },
-  {
-    resource: 'organization',
-    action: 'update',
-    description: 'Update organization information',
-  },
-  {
-    resource: 'users',
-    action: 'read',
-    description: 'View users',
-  },
-  {
-    resource: 'users',
-    action: 'create',
-    description: 'Create users',
-  },
-  {
-    resource: 'users',
-    action: 'update',
-    description: 'Update users',
-  },
-  {
-    resource: 'users',
-    action: 'delete',
-    description: 'Delete users',
-  },
-  {
-    resource: 'roles',
-    action: 'read',
-    description: 'View roles',
-  },
-  {
-    resource: 'roles',
-    action: 'create',
-    description: 'Create roles',
-  },
-  {
-    resource: 'roles',
-    action: 'update',
-    description: 'Update roles',
-  },
-  {
-    resource: 'roles',
-    action: 'delete',
-    description: 'Delete roles',
-  },
-  {
-    resource: 'hr',
-    action: 'read',
-    description: 'View HR records',
-  },
-  {
-    resource: 'hr',
-    action: 'create',
-    description: 'Create HR records',
-  },
-  {
-    resource: 'hr',
-    action: 'update',
-    description: 'Update HR records',
-  },
-  {
-    resource: 'hr',
-    action: 'delete',
-    description: 'Delete HR records',
-  },
-  {
-    resource: 'hr',
-    action: 'approve',
-    description: 'Approve or reject HR leave requests',
-  },
-  {
-    resource: 'crm',
-    action: 'read',
-    description: 'View CRM records',
-  },
-  {
-    resource: 'crm',
-    action: 'create',
-    description: 'Create CRM records',
-  },
-  {
-    resource: 'crm',
-    action: 'update',
-    description: 'Update CRM records',
-  },
-  {
-    resource: 'crm',
-    action: 'delete',
-    description: 'Delete CRM records',
-  },
-  {
-    resource: 'inventory',
-    action: 'read',
-    description: 'View inventory, products, warehouses, and stock movements',
-  },
-  {
-    resource: 'inventory',
-    action: 'create',
-    description: 'Create products, categories, warehouses, and suppliers',
-  },
-  {
-    resource: 'inventory',
-    action: 'update',
-    description: 'Update inventory master data',
-  },
-  {
-    resource: 'inventory',
-    action: 'delete',
-    description: 'Delete or deactivate inventory master data',
-  },
-  {
-    resource: 'inventory',
-    action: 'adjust',
-    description: 'Create stock adjustments',
-  },
-  {
-    resource: 'inventory',
-    action: 'transfer',
-    description: 'Create, complete, and cancel stock transfers',
-  },
-  {
-    resource: 'sales',
-    action: 'read',
-    description: 'View quotations, sales orders, invoices, and customer payments',
-  },
-  {
-    resource: 'sales',
-    action: 'create',
-    description: 'Create quotations and sales orders',
-  },
-  {
-    resource: 'sales',
-    action: 'update',
-    description: 'Update quotations and cancel sales orders',
-  },
-  {
-    resource: 'sales',
-    action: 'delete',
-    description: 'Delete draft sales records',
-  },
-  {
-    resource: 'sales',
-    action: 'confirm',
-    description: 'Confirm and fulfill sales orders (reserves and deducts stock)',
-  },
-  {
-    resource: 'sales',
-    action: 'invoice',
-    description: 'Issue sales invoices and record customer payments',
-  },
-  {
-    resource: 'purchasing',
-    action: 'read',
-    description: 'View purchase requests, orders, receipts, and supplier invoices',
-  },
-  {
-    resource: 'purchasing',
-    action: 'create',
-    description: 'Create purchase requests, purchase orders, and supplier invoices',
-  },
-  {
-    resource: 'purchasing',
-    action: 'update',
-    description: 'Submit purchase requests and send/cancel purchase orders',
-  },
-  {
-    resource: 'purchasing',
-    action: 'delete',
-    description: 'Delete draft purchasing records',
-  },
-  {
-    resource: 'purchasing',
-    action: 'approve',
-    description: 'Approve or reject purchase requests',
-  },
-  {
-    resource: 'purchasing',
-    action: 'receive',
-    description: 'Record goods receipts against purchase orders',
-  },
-  {
-    resource: 'files',
-    action: 'read',
-    description: 'View and download uploaded files',
-  },
-  {
-    resource: 'files',
-    action: 'create',
-    description: 'Upload business and employee documents',
-  },
-  {
-    resource: 'files',
-    action: 'delete',
-    description: 'Delete uploaded files',
-  },
-];
-
-const ROLES = [
-  {
-    name: 'ADMIN',
-    description: 'Full administrative access',
-  },
-  {
-    name: 'HR_MANAGER',
-    description: 'Human resources management access',
-  },
-  {
-    name: 'INVENTORY_MANAGER',
-    description: 'Inventory management access',
-  },
-  {
-    name: 'SALES_MANAGER',
-    description: 'Sales management access',
-  },
-  {
-    name: 'ACCOUNTANT',
-    description: 'Finance and accounting access',
-  },
-];
 
 async function main() {
   console.log('🌱 Starting database seed...');
@@ -425,7 +204,7 @@ async function main() {
 
   /*
    * ------------------------------------------------------------
-   * ADMIN permissions
+   * Role permissions
    * ------------------------------------------------------------
    */
 
@@ -435,23 +214,27 @@ async function main() {
     throw new Error('ADMIN role was not created');
   }
 
-  for (const permissionId of permissions.values()) {
-    await prisma.rolePermission.upsert({
-      where: {
-        roleId_permissionId: {
-          roleId: adminRoleId,
-          permissionId,
-        },
-      },
-      update: {},
-      create: {
-        roleId: adminRoleId,
-        permissionId,
-      },
-    });
+  for (const role of ROLES) {
+    const roleId = roles.get(role.name);
+    if (!roleId) {
+      throw new Error(`${role.name} role was not created`);
+    }
+
+    for (const key of permissionKeysForRole(role)) {
+      const permissionId = permissions.get(key);
+      if (!permissionId) {
+        throw new Error(`Permission ${key} was not created`);
+      }
+
+      await prisma.rolePermission.upsert({
+        where: { roleId_permissionId: { roleId, permissionId } },
+        update: {},
+        create: { roleId, permissionId },
+      });
+    }
   }
 
-  console.log('✓ ADMIN permissions assigned');
+  console.log('✓ Role permissions assigned');
 
   /*
    * ------------------------------------------------------------
@@ -511,104 +294,6 @@ async function main() {
   });
 
   console.log('✓ ADMIN role assigned');
-
-  const hrRoleId = roles.get('HR_MANAGER');
-  if (hrRoleId) {
-    for (const key of [
-      'hr.read',
-      'hr.create',
-      'hr.update',
-      'hr.delete',
-      'hr.approve',
-      'files.read',
-      'files.create',
-      'files.delete',
-    ]) {
-      const permissionId = permissions.get(key);
-      if (permissionId) {
-        await prisma.rolePermission.upsert({
-          where: { roleId_permissionId: { roleId: hrRoleId, permissionId } },
-          update: {},
-          create: { roleId: hrRoleId, permissionId },
-        });
-      }
-    }
-  }
-
-  const salesRoleId = roles.get('SALES_MANAGER');
-  if (salesRoleId) {
-    for (const key of [
-      'crm.read',
-      'crm.create',
-      'crm.update',
-      'crm.delete',
-      'inventory.read',
-      'sales.read',
-      'sales.create',
-      'sales.update',
-      'sales.delete',
-      'sales.confirm',
-      'sales.invoice',
-    ]) {
-      const permissionId = permissions.get(key);
-      if (permissionId) {
-        await prisma.rolePermission.upsert({
-          where: { roleId_permissionId: { roleId: salesRoleId, permissionId } },
-          update: {},
-          create: { roleId: salesRoleId, permissionId },
-        });
-      }
-    }
-  }
-
-  const inventoryRoleId = roles.get('INVENTORY_MANAGER');
-  if (inventoryRoleId) {
-    for (const key of [
-      'inventory.read',
-      'inventory.create',
-      'inventory.update',
-      'inventory.delete',
-      'inventory.adjust',
-      'inventory.transfer',
-      'purchasing.read',
-      'purchasing.create',
-      'purchasing.update',
-      'purchasing.receive',
-    ]) {
-      const permissionId = permissions.get(key);
-      if (permissionId) {
-        await prisma.rolePermission.upsert({
-          where: {
-            roleId_permissionId: { roleId: inventoryRoleId, permissionId },
-          },
-          update: {},
-          create: { roleId: inventoryRoleId, permissionId },
-        });
-      }
-    }
-  }
-
-  const accountantRoleId = roles.get('ACCOUNTANT');
-  if (accountantRoleId) {
-    for (const key of [
-      'sales.read',
-      'sales.invoice',
-      'purchasing.read',
-      'purchasing.approve',
-      'purchasing.create',
-    ]) {
-      const permissionId = permissions.get(key);
-      if (permissionId) {
-        await prisma.rolePermission.upsert({
-          where: {
-            roleId_permissionId: { roleId: accountantRoleId, permissionId },
-          },
-          update: {},
-          create: { roleId: accountantRoleId, permissionId },
-        });
-      }
-    }
-  }
 
   /*
    * ------------------------------------------------------------
