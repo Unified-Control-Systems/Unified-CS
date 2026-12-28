@@ -1,11 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { clearAuthCookies, clientHeaders } from "@/lib/server/auth-proxy";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
-
-function clearAuthCookies(response: NextResponse) {
-  response.cookies.delete("unified_access_token");
-  response.cookies.delete("unified_refresh_token");
-}
 
 export async function POST(request: NextRequest) {
   const refreshToken = request.cookies.get(
@@ -33,6 +29,7 @@ export async function POST(request: NextRequest) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        ...clientHeaders(request),
       },
       body: JSON.stringify({ refreshToken }),
       cache: "no-store",

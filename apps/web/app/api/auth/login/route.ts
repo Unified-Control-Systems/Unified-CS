@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { clientHeaders } from "@/lib/server/auth-proxy";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        ...clientHeaders(request),
       },
       body: JSON.stringify(body),
       cache: "no-store",

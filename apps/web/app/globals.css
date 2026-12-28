@@ -393,6 +393,79 @@ a {
   }
 }
 
+.login-password-hint {
+  color: var(--foreground-secondary);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.login-success {
+  padding: 12px 14px;
+  border: 1px solid var(--success);
+  border-radius: 7px;
+  background: var(--success-soft);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.login-link {
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.login-link:hover {
+  text-decoration: underline;
+}
+
+.login-links {
+  margin-top: 22px;
+  color: var(--foreground-secondary);
+  font-size: 12px;
+  line-height: 1.9;
+  text-align: center;
+}
+
+.login-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.security-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: 15px;
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.session-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.session-item p {
+  margin-top: 4px;
+  color: var(--foreground-secondary);
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.session-item .button {
+  flex-shrink: 0;
+}
+
 .login-security-note {
   margin-top: 25px;
   color: var(--muted);
