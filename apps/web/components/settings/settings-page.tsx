@@ -29,6 +29,8 @@ interface SettingsPageProps {
   access: Access;
   /** Without this permission the page shows an explanation instead. */
   requires?: string;
+  /** Shown beside the title in place of the links between settings pages. */
+  nav?: ReactNode;
   children: ReactNode;
 }
 
@@ -37,6 +39,7 @@ export function SettingsPage({
   description,
   access,
   requires,
+  nav,
   children,
 }: SettingsPageProps) {
   const pathname = usePathname();
@@ -66,7 +69,8 @@ export function SettingsPage({
             <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
             <p className="text-sm opacity-70">{description}</p>
           </div>
-          {requires && tabs.length > 1 && (
+          {nav}
+          {nav === undefined && requires && tabs.length > 1 && (
             <nav aria-label="Settings" className="flex flex-wrap gap-2">
               {tabs.map(({ href, label }) => {
                 const current = pathname === href;

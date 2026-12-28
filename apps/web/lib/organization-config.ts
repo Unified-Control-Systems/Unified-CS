@@ -17,6 +17,7 @@ export interface OrganizationConfig {
   currency: string;
   timeZone: string;
   dateFormat: DateFormat;
+  tax?: { name: string; defaultRate: number };
 }
 
 const CHANGED_EVENT = "unified:organization-config-changed";
@@ -83,6 +84,8 @@ export interface OrganizationFormat {
   day: (date: string) => string;
   /** YYYY-MM-DD for date fields: today, or that many days from now. */
   today: (addDays?: number) => string;
+  /** The organization's tax, for suggesting an amount. */
+  tax: { name: string; defaultRate: number };
 }
 
 export function createOrganizationFormat(
@@ -110,6 +113,7 @@ export function createOrganizationFormat(
       day.setUTCDate(day.getUTCDate() + addDays);
       return day.toISOString().slice(0, 10);
     },
+    tax: config?.tax ?? { name: "Tax", defaultRate: 0 },
   };
 }
 

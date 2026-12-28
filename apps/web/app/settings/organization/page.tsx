@@ -46,7 +46,13 @@ interface Settings {
   modules: Record<ModuleKey, boolean>;
 }
 
-type ModuleKey = "hr" | "crm" | "inventory" | "sales" | "purchasing";
+type ModuleKey =
+  | "hr"
+  | "crm"
+  | "inventory"
+  | "sales"
+  | "purchasing"
+  | "finance";
 
 /** The API refuses combinations that do not respect `needs`. */
 const MODULES: {
@@ -84,6 +90,13 @@ const MODULES: {
     name: "Purchasing",
     description: "Purchase requests, orders and bills. Needs Inventory",
     needs: ["inventory"],
+  },
+  {
+    key: "finance",
+    name: "Finance",
+    description:
+      "Income, expenses and balances. Payments are still entered while it is off",
+    needs: [],
   },
 ];
 

@@ -86,7 +86,12 @@ const navigation: { label: string; items: NavigationItem[] }[] = [
         icon: Truck,
         anyOf: ["purchasing.read"],
       },
-      { name: "Finance", href: "/finance", icon: Wallet },
+      {
+        name: "Finance",
+        href: "/finance",
+        icon: Wallet,
+        anyOf: ["finance.read"],
+      },
     ],
   },
   {
@@ -153,9 +158,7 @@ export function Sidebar({
   const sections = navigation
     .map((section) => ({
       ...section,
-      items: section.items.filter(
-        (item) => access.loading || isAllowed(item),
-      ),
+      items: section.items.filter((item) => access.loading || isAllowed(item)),
     }))
     .filter((section) => section.items.length > 0);
 
@@ -217,9 +220,7 @@ export function Sidebar({
         <nav className="sidebar-navigation">
           {sections.map((section) => (
             <div className="navigation-section" key={section.label}>
-              <p className="navigation-section-label">
-                {section.label}
-              </p>
+              <p className="navigation-section-label">{section.label}</p>
 
               {section.items.map((item) => {
                 const Icon = item.icon;

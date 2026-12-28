@@ -79,6 +79,7 @@ const settings = {
     inventory: true,
     sales: true,
     purchasing: true,
+    finance: true,
   },
 };
 
@@ -347,6 +348,7 @@ describe('Organization settings', () => {
       inventory: false,
       sales: false,
       purchasing: false,
+      finance: true,
     });
 
     // Turning Sales back on brings what it needs.
