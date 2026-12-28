@@ -357,6 +357,7 @@ export class UserAccountsService {
     return {
       token: await this.tokens.issue(userId, purpose, tx),
       expiresAt: new Date(Date.now() + ONE_TIME_TOKEN_TTL_MS[purpose]),
+      emailAvailable: this.mailQueue.isAvailable,
     };
   }
 

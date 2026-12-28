@@ -16,6 +16,7 @@ import {
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
+import { useOrganizationFormat } from "@/lib/organization-config";
 import { fetchOwnPermissions } from "@/lib/permissions";
 
 interface Customer {
@@ -83,6 +84,7 @@ function isInvoiced(order: SalesOrder): boolean {
 
 export default function SalesPage() {
   const [session, setSession] = useState<ShellSession>({});
+  const { money } = useOrganizationFormat();
   const [tab, setTab] = useState<TabKey>("orders");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -424,7 +426,7 @@ export default function SalesPage() {
                           {qt.items
                             .map((i) => `${i.product.sku} x${i.quantity}`)
                             .join(", ")}{" "}
-                          · ₹{Number(qt.totalAmount).toLocaleString()}
+                          · {money(qt.totalAmount)}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -488,7 +490,7 @@ export default function SalesPage() {
                       <option value="">Select product</option>
                       {products.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} (₹{Number(p.sellingPrice)})
+                          {p.name} ({money(p.sellingPrice)})
                         </option>
                       ))}
                     </select>
@@ -542,7 +544,7 @@ export default function SalesPage() {
                           {order.items
                             .map((i) => `${i.product.sku} x${i.quantity}`)
                             .join(", ")}{" "}
-                          · ₹{Number(order.totalAmount).toLocaleString()}
+                          · {money(order.totalAmount)}
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -660,7 +662,7 @@ export default function SalesPage() {
                       <option value="">Select product</option>
                       {products.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} (₹{Number(p.sellingPrice)})
+                          {p.name} ({money(p.sellingPrice)})
                         </option>
                       ))}
                     </select>
@@ -713,9 +715,9 @@ export default function SalesPage() {
                           {inv.invoiceNumber} · {inv.customer.name}
                         </div>
                         <div className="text-xs opacity-70">
-                          Total: ₹{Number(inv.totalAmount).toLocaleString()} ·
-                          Paid: ₹{Number(inv.paidAmount).toLocaleString()} ·
-                          Balance: ₹{balance.toLocaleString()}
+                          Total: {money(inv.totalAmount)} ·
+                          Paid: {money(inv.paidAmount)} ·
+                          Balance: {money(balance)}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">

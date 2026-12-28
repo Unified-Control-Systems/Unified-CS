@@ -14,11 +14,13 @@ import {
 } from "lucide-react";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { PlaceField, type PlaceOption } from "@/components/settings/form-fields";
 import {
   erpFetch,
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
+import { useOrganizationFormat } from "@/lib/organization-config";
 
 interface RefItem {
   id: string;
@@ -36,8 +38,8 @@ interface Employee {
   phone?: string | null;
   employmentType: string;
   status: string;
-  branch?: RefItem | null;
-  department?: RefItem | null;
+  branch?: PlaceOption | null;
+  department?: PlaceOption | null;
   designation?: RefItem | null;
 }
 
@@ -99,6 +101,7 @@ type TabKey = "employees" | "designations" | "attendance" | "leaves";
 
 export default function EmployeesPage() {
   const [session, setSession] = useState<ShellSession>({});
+  const { day, today } = useOrganizationFormat();
   const [tab, setTab] = useState<TabKey>("employees");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -107,8 +110,8 @@ export default function EmployeesPage() {
   const [designations, setDesignations] = useState<Designation[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [leaves, setLeaves] = useState<LeaveRecord[]>([]);
-  const [branches, setBranches] = useState<RefItem[]>([]);
-  const [departments, setDepartments] = useState<RefItem[]>([]);
+  const [branches, setBranches] = useState<PlaceOption[]>([]);
+  const [departments, setDepartments] = useState<PlaceOption[]>([]);
   const [selectedEmployee, setSelectedEmployee] =
     useState<EmployeeDetail | null>(null);
 
@@ -129,19 +132,22 @@ export default function EmployeesPage() {
     code: "",
     description: "",
   });
+  // An empty date means today, which depends on the time zone.
   const [attForm, setAttForm] = useState({
     employeeId: "",
-    date: new Date().toISOString().slice(0, 10),
+    date: "",
     status: "PRESENT",
     notes: "",
   });
   const [leaveForm, setLeaveForm] = useState({
     employeeId: "",
     leaveType: "ANNUAL",
-    startDate: new Date().toISOString().slice(0, 10),
-    endDate: new Date().toISOString().slice(0, 10),
+    startDate: "",
+    endDate: "",
     reason: "",
   });
+  const leaveStart = leaveForm.startDate || today();
+  const leaveEnd = leaveForm.endDate || leaveStart;
   const [docForm, setDocForm] = useState({
     title: "",
     documentType: "ID_PROOF",
@@ -154,8 +160,8 @@ export default function EmployeesPage() {
       await Promise.all([
         loadShellSession(),
         erpFetch<{
-          branches: RefItem[];
-          departments: RefItem[];
+          branches: PlaceOption[];
+          departments: PlaceOption[];
           designations: RefItem[];
         }>("hr/metadata"),
         erpFetch<Employee[]>("hr/employees"),
@@ -249,6 +255,28 @@ export default function EmployeesPage() {
     }
   }
 
+  async function handleMoveEmployee(
+    field: "branchId" | "departmentId",
+    value: string,
+  ) {
+    if (!selectedEmployee) return;
+    setError(null);
+    try {
+      const updated = await erpFetch<Employee>(
+        `hr/employees/${selectedEmployee.id}`,
+        { method: "PATCH", body: JSON.stringify({ [field]: value || null }) },
+      );
+      setSelectedEmployee({
+        ...selectedEmployee,
+        branch: updated.branch,
+        department: updated.department,
+      });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to move employee");
+    }
+  }
+
   async function handleCreateDesignation(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -272,7 +300,7 @@ export default function EmployeesPage() {
     try {
       await erpFetch("hr/attendance", {
         method: "POST",
-        body: JSON.stringify(attForm),
+        body: JSON.stringify({ ...attForm, date: attForm.date || today() }),
       });
       setAttForm((prev) => ({ ...prev, notes: "" }));
       await loadAll();
@@ -289,7 +317,11 @@ export default function EmployeesPage() {
     try {
       await erpFetch("hr/leaves", {
         method: "POST",
-        body: JSON.stringify(leaveForm),
+        body: JSON.stringify({
+          ...leaveForm,
+          startDate: leaveStart,
+          endDate: leaveEnd,
+        }),
       });
       setLeaveForm((prev) => ({ ...prev, reason: "" }));
       await loadAll();
@@ -593,6 +625,27 @@ export default function EmployeesPage() {
                     </div>
 
                     <div className="grid gap-4 md:grid-cols-2">
+                      <PlaceField
+                        label="Branch"
+                        options={branches}
+                        current={selectedEmployee.branch}
+                        value={selectedEmployee.branch?.id ?? ""}
+                        onValueChange={(id) =>
+                          void handleMoveEmployee("branchId", id)
+                        }
+                      />
+                      <PlaceField
+                        label="Department"
+                        options={departments}
+                        current={selectedEmployee.department}
+                        value={selectedEmployee.department?.id ?? ""}
+                        onValueChange={(id) =>
+                          void handleMoveEmployee("departmentId", id)
+                        }
+                      />
+                    </div>
+
+                    <div className="grid gap-4 md:grid-cols-2">
                       <div>
                         <h4 className="mb-2 flex items-center gap-1.5 text-sm font-medium">
                           <FileText size={15} /> Employee Documents (
@@ -775,7 +828,7 @@ export default function EmployeesPage() {
                       {attendance.map((a) => (
                         <tr key={a.id}>
                           <td className="py-2.5 pr-3 font-mono text-xs">
-                            {a.date.slice(0, 10)}
+                            {day(a.date)}
                           </td>
                           <td className="py-2.5 pr-3">
                             {a.employee.firstName} {a.employee.lastName}
@@ -811,7 +864,7 @@ export default function EmployeesPage() {
                   <input
                     required
                     type="date"
-                    value={attForm.date}
+                    value={attForm.date || today()}
                     onChange={(e) =>
                       setAttForm({ ...attForm, date: e.target.value })
                     }
@@ -866,8 +919,8 @@ export default function EmployeesPage() {
                           </span>
                         </div>
                         <div className="text-xs opacity-70">
-                          {lv.startDate.slice(0, 10)} →{" "}
-                          {lv.endDate.slice(0, 10)} · {lv.reason}
+                          {day(lv.startDate)} →{" "}
+                          {day(lv.endDate)} · {lv.reason}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -947,7 +1000,7 @@ export default function EmployeesPage() {
                     <input
                       required
                       type="date"
-                      value={leaveForm.startDate}
+                      value={leaveStart}
                       onChange={(e) =>
                         setLeaveForm({
                           ...leaveForm,
@@ -959,7 +1012,7 @@ export default function EmployeesPage() {
                     <input
                       required
                       type="date"
-                      value={leaveForm.endDate}
+                      value={leaveEnd}
                       onChange={(e) =>
                         setLeaveForm({ ...leaveForm, endDate: e.target.value })
                       }

@@ -9,6 +9,16 @@ import { loadShellSession, type ShellSession } from "@/lib/erp-client";
 import type { Access } from "@/lib/permissions";
 
 const TABS = [
+  {
+    href: "/settings/organization",
+    label: "Organization",
+    permission: "organization.read",
+  },
+  {
+    href: "/settings/branches",
+    label: "Branches & departments",
+    permission: "organization.read",
+  },
   { href: "/settings/users", label: "Users", permission: "users.read" },
   { href: "/settings/roles", label: "Roles", permission: "roles.read" },
 ];
@@ -57,7 +67,7 @@ export function SettingsPage({
             <p className="text-sm opacity-70">{description}</p>
           </div>
           {requires && tabs.length > 1 && (
-            <nav aria-label="Access settings" className="flex gap-2">
+            <nav aria-label="Settings" className="flex flex-wrap gap-2">
               {tabs.map(({ href, label }) => {
                 const current = pathname === href;
                 return (

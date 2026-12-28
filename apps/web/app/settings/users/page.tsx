@@ -1,17 +1,30 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Search, UserPlus } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
+import { errorText, type PlaceOption } from "@/components/settings/form-fields";
 import {
   ErrorMessage,
   LoadingPanel,
   SettingsPage,
   SuccessMessage,
 } from "@/components/settings/settings-page";
+import { InviteUserForm } from "@/components/settings/users/invite-user-form";
+import {
+  AccountActions,
+  accountState,
+  UserDetailsForm,
+  type AccountUser,
+} from "@/components/settings/users/user-account";
+import { UserActivity } from "@/components/settings/users/user-activity";
 import { erpFetch } from "@/lib/erp-client";
-import { refreshOwnPermissions, usePermissions } from "@/lib/permissions";
+import {
+  refreshOwnPermissions,
+  usePermissions,
+  type Access,
+} from "@/lib/permissions";
 
 interface RoleSummary {
   id: string;
@@ -24,30 +37,20 @@ interface AssignableRole extends RoleSummary {
   canGrant: boolean;
 }
 
-interface UserSummary {
-  id: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  status: string;
-  isActive: boolean;
-}
-
 interface UserPage {
-  items: (UserSummary & { roles: RoleSummary[] })[];
+  items: (AccountUser & { roles: RoleSummary[] })[];
   total: number;
   page: number;
   totalPages: number;
 }
 
 interface UserAccess {
-  user: UserSummary;
+  user: AccountUser;
   roles: RoleSummary[];
   permissions: string[];
 }
 
-const errorText = (err: unknown, fallback: string) =>
-  err instanceof Error ? err.message : fallback;
+const STATES = ["ACTIVE", "INVITED", "SUSPENDED", "DEACTIVATED"];
 
 export default function UsersSettingsPage() {
   const access = usePermissions();
@@ -55,23 +58,56 @@ export default function UsersSettingsPage() {
   return (
     <SettingsPage
       title="Users"
-      description="See who is in your organization and choose their roles."
+      description="Invite people to your organization and manage their access."
       access={access}
       requires="users.read"
     >
-      <UserDirectory
-        canAssign={access.can("users.update") && access.can("roles.read")}
-      />
+      <UserDirectory access={access} />
     </SettingsPage>
   );
 }
 
-function UserDirectory({ canAssign }: { canAssign: boolean }) {
+/** The branches and departments to choose from, for those who may see them. */
+function usePlaces(allowed: boolean) {
+  const [places, setPlaces] = useState<{
+    branches: PlaceOption[];
+    departments: PlaceOption[];
+  }>({ branches: [], departments: [] });
+
+  useEffect(() => {
+    if (!allowed) return;
+    let active = true;
+    Promise.all([
+      erpFetch<PlaceOption[]>("branches"),
+      erpFetch<PlaceOption[]>("departments"),
+    ])
+      .then(([branches, departments]) => {
+        if (active) setPlaces({ branches, departments });
+      })
+      // The rest of the page works without them.
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [allowed]);
+
+  return places;
+}
+
+function UserDirectory({ access }: { access: Access }) {
+  const canAssign = access.can("users.update") && access.can("roles.read");
+  const places = usePlaces(access.can("organization.read"));
   const [searchText, setSearchText] = useState("");
-  const [query, setQuery] = useState({ search: "", page: 1, version: 0 });
+  const [query, setQuery] = useState({
+    search: "",
+    status: "",
+    page: 1,
+    version: 0,
+  });
   const [result, setResult] = useState<UserPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [inviting, setInviting] = useState(false);
 
   // Search shortly after typing stops.
   useEffect(() => {
@@ -88,6 +124,7 @@ function UserDirectory({ canAssign }: { canAssign: boolean }) {
     let active = true;
     const params = new URLSearchParams({ page: String(query.page) });
     if (query.search) params.set("search", query.search);
+    if (query.status) params.set("status", query.status);
 
     erpFetch<UserPage>(`users?${params}`)
       .then((data) => {
@@ -111,21 +148,51 @@ function UserDirectory({ canAssign }: { canAssign: boolean }) {
   return (
     <div className="grid items-start gap-6 lg:grid-cols-3">
       <section className="panel p-5 lg:col-span-2" aria-label="User directory">
-        <div className="relative mb-4">
-          <Search
-            size={16}
-            aria-hidden
-            className="absolute top-1/2 left-3 -translate-y-1/2 opacity-60"
-          />
-          <input
-            type="search"
-            aria-label="Search users by name or email"
-            placeholder="Search by name or email"
-            maxLength={100}
-            value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
-            className="w-full rounded-lg border border-[var(--border-strong)] bg-transparent py-2 pr-3 pl-9 text-sm"
-          />
+        <div className="mb-4 flex flex-wrap gap-2">
+          <div className="relative min-w-48 flex-1">
+            <Search
+              size={16}
+              aria-hidden
+              className="absolute top-1/2 left-3 -translate-y-1/2 opacity-60"
+            />
+            <input
+              type="search"
+              aria-label="Search users by name or email"
+              placeholder="Search by name or email"
+              maxLength={100}
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              className="w-full rounded-lg border border-[var(--border-strong)] bg-transparent py-2 pr-3 pl-9 text-sm"
+            />
+          </div>
+          <select
+            aria-label="Filter by status"
+            value={query.status}
+            onChange={(event) => {
+              const status = event.target.value;
+              setQuery((prev) => ({ ...prev, status, page: 1 }));
+            }}
+            className="rounded-lg border border-[var(--border-strong)] bg-transparent px-3 py-2 text-sm [&>option]:text-black"
+          >
+            <option value="">All statuses</option>
+            {STATES.map((state) => (
+              <option key={state} value={state}>
+                {state}
+              </option>
+            ))}
+          </select>
+          {access.can("users.create") && (
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => {
+                setSelectedId(null);
+                setInviting(true);
+              }}
+            >
+              <UserPlus size={14} aria-hidden /> Invite user
+            </button>
+          )}
         </div>
 
         {error && <ErrorMessage message={error} onRetry={reload} />}
@@ -161,7 +228,7 @@ function UserDirectory({ canAssign }: { canAssign: boolean }) {
                         </div>
                       </td>
                       <td className="py-2.5 pr-3 text-xs">
-                        {user.isActive ? user.status : "INACTIVE"}
+                        {accountState(user)}
                       </td>
                       <td className="py-2.5 pr-3">
                         {user.roles.length === 0 ? (
@@ -185,7 +252,10 @@ function UserDirectory({ canAssign }: { canAssign: boolean }) {
                           className="button"
                           aria-label={`${canAssign ? "Manage roles for" : "View access of"} ${name}`}
                           aria-pressed={selectedId === user.id}
-                          onClick={() => setSelectedId(user.id)}
+                          onClick={() => {
+                            setInviting(false);
+                            setSelectedId(user.id);
+                          }}
                         >
                           {canAssign ? "Manage" : "View"}
                         </button>
@@ -230,16 +300,25 @@ function UserDirectory({ canAssign }: { canAssign: boolean }) {
         )}
       </section>
 
-      {selectedId ? (
+      {inviting ? (
+        <InviteUserForm
+          canReadRoles={access.can("roles.read")}
+          {...places}
+          onInvited={reload}
+          onClose={() => setInviting(false)}
+        />
+      ) : selectedId ? (
         <UserAccessPanel
           key={selectedId}
           userId={selectedId}
+          access={access}
           canAssign={canAssign}
+          {...places}
           onSaved={reload}
         />
       ) : (
         <div className="panel p-8 text-center text-sm opacity-70">
-          Select a user to see their roles and permissions.
+          Select a user to see their account, roles and permissions.
         </div>
       )}
     </div>
@@ -248,11 +327,17 @@ function UserDirectory({ canAssign }: { canAssign: boolean }) {
 
 function UserAccessPanel({
   userId,
+  access,
   canAssign,
+  branches,
+  departments,
   onSaved,
 }: {
   userId: string;
+  access: Access;
   canAssign: boolean;
+  branches: PlaceOption[];
+  departments: PlaceOption[];
   onSaved: () => void;
 }) {
   const [data, setData] = useState<UserAccess | null>(null);
@@ -305,8 +390,7 @@ function UserAccessPanel({
 
   const name = `${data.user.firstName} ${data.user.lastName}`;
   const removed = data.roles.filter(({ id }) => !selected.has(id));
-  const changed =
-    removed.length > 0 || selected.size !== data.roles.length;
+  const changed = removed.length > 0 || selected.size !== data.roles.length;
 
   async function save() {
     if (!data) return;
@@ -343,6 +427,15 @@ function UserAccessPanel({
         </h2>
         <p className="text-sm break-all opacity-70">{data.user.email}</p>
       </div>
+
+      <AccountActions
+        user={data.user}
+        access={access}
+        onChanged={() => {
+          setVersion((prev) => prev + 1);
+          onSaved();
+        }}
+      />
 
       {saveError && (
         <ErrorMessage
@@ -429,6 +522,19 @@ function UserAccessPanel({
           </dl>
         )}
       </div>
+
+      {access.can("users.update") && (
+        <UserDetailsForm
+          user={data.user}
+          branches={branches}
+          departments={departments}
+          onSaved={() => {
+            setVersion((prev) => prev + 1);
+            onSaved();
+          }}
+        />
+      )}
+      {access.can("organization.read") && <UserActivity userId={userId} />}
 
       {confirming && (
         <ConfirmDialog

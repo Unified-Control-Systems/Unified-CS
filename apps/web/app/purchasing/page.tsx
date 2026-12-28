@@ -17,6 +17,7 @@ import {
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
+import { useOrganizationFormat } from "@/lib/organization-config";
 import { fetchOwnPermissions } from "@/lib/permissions";
 
 interface Supplier {
@@ -92,6 +93,7 @@ type TabKey = "requests" | "orders" | "receipts" | "invoices";
 
 export default function PurchasingPage() {
   const [session, setSession] = useState<ShellSession>({});
+  const { date, money } = useOrganizationFormat();
   const [tab, setTab] = useState<TabKey>("orders");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -544,7 +546,7 @@ export default function PurchasingPage() {
                                 `${i.product.sku} (${i.quantityReceived}/${i.quantityOrdered})`,
                             )
                             .join(", ")}{" "}
-                          · ₹{Number(po.totalAmount).toLocaleString()}
+                          · {money(po.totalAmount)}
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -657,7 +659,7 @@ export default function PurchasingPage() {
                       <option value="">Select product</option>
                       {products.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} (Cost ₹{Number(p.costPrice)})
+                          {p.name} (Cost {money(p.costPrice)})
                         </option>
                       ))}
                     </select>
@@ -709,7 +711,7 @@ export default function PurchasingPage() {
                       </div>
                     </div>
                     <span className="text-xs opacity-65">
-                      {new Date(grn.receivedAt).toLocaleDateString()}
+                      {date(grn.receivedAt)}
                     </span>
                   </div>
                 ))}
@@ -734,9 +736,9 @@ export default function PurchasingPage() {
                           {inv.invoiceNumber} · {inv.supplier.name}
                         </div>
                         <div className="text-xs opacity-70">
-                          Total: ₹{Number(inv.totalAmount).toLocaleString()} ·
-                          Paid: ₹{Number(inv.paidAmount).toLocaleString()} ·
-                          Balance: ₹{balance.toLocaleString()}
+                          Total: {money(inv.totalAmount)} ·
+                          Paid: {money(inv.paidAmount)} ·
+                          Balance: {money(balance)}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">

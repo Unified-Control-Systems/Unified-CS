@@ -18,6 +18,7 @@ import {
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
+import { useOrganizationFormat } from "@/lib/organization-config";
 
 interface Category {
   id: string;
@@ -95,6 +96,7 @@ type TabKey = "catalog" | "stock" | "operations" | "suppliers";
 
 export default function InventoryPage() {
   const [session, setSession] = useState<ShellSession>({});
+  const { money } = useOrganizationFormat();
   const [tab, setTab] = useState<TabKey>("catalog");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -484,9 +486,9 @@ export default function InventoryPage() {
                               <span className="opacity-60">· {prod.sku}</span>
                             </div>
                             <div className="text-xs opacity-70">
-                              {prod.category?.name ?? "Uncategorized"} · Cost ₹
-                              {Number(prod.costPrice).toLocaleString()} · Price ₹
-                              {Number(prod.sellingPrice).toLocaleString()}
+                              {prod.category?.name ?? "Uncategorized"} · Cost{" "}
+                              {money(prod.costPrice)} · Price{" "}
+                              {money(prod.sellingPrice)}
                             </div>
                           </div>
                           <div className="text-right text-xs">

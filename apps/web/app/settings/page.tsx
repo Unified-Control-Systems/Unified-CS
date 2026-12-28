@@ -1,16 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { ShieldCheck, Users } from "lucide-react";
+import { Building2, GitBranch, ShieldCheck, Users } from "lucide-react";
 
 import { SettingsPage } from "@/components/settings/settings-page";
 import { usePermissions } from "@/lib/permissions";
 
 const SECTIONS = [
   {
+    href: "/settings/organization",
+    title: "Organization",
+    description: "Profile, currency, dates, tax, and which modules are on.",
+    permission: "organization.read",
+    icon: Building2,
+  },
+  {
+    href: "/settings/branches",
+    title: "Branches & departments",
+    description: "The places and teams your people belong to.",
+    permission: "organization.read",
+    icon: GitBranch,
+  },
+  {
     href: "/settings/users",
     title: "Users",
-    description: "See who is in your organization and choose their roles.",
+    description: "Invite people to your organization and manage their access.",
     permission: "users.read",
     icon: Users,
   },
@@ -30,7 +44,7 @@ export default function SettingsIndexPage() {
   return (
     <SettingsPage
       title="Settings"
-      description="Manage access to your organization."
+      description="Manage your organization and who can use it."
       access={access}
     >
       {sections.length === 0 ? (

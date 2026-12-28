@@ -17,6 +17,7 @@ import {
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
+import { useOrganizationFormat } from "@/lib/organization-config";
 
 interface Lead {
   id: string;
@@ -79,6 +80,7 @@ type TabKey = "leads" | "customers" | "opportunities" | "activity";
 
 export default function CrmPage() {
   const [session, setSession] = useState<ShellSession>({});
+  const { date, day, money, today } = useOrganizationFormat();
   const [tab, setTab] = useState<TabKey>("leads");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -121,15 +123,13 @@ export default function CrmPage() {
     type: "CALL",
     summary: "",
   });
-  const [fuForm, setFuForm] = useState(() => {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    return {
-      customerId: "",
-      title: "",
-      dueDate: tomorrow.toISOString().slice(0, 10),
-    };
+  // An empty date means the suggested one, which depends on the time zone.
+  const [fuForm, setFuForm] = useState({
+    customerId: "",
+    title: "",
+    dueDate: "",
   });
+  const followUpDate = fuForm.dueDate || today(1);
 
   const fetchCrmData = useCallback(async () => {
     const [
@@ -348,6 +348,7 @@ export default function CrmPage() {
         method: "POST",
         body: JSON.stringify({
           ...fuForm,
+          dueDate: followUpDate,
           customerId: fuForm.customerId || undefined,
         }),
       });
@@ -722,7 +723,7 @@ export default function CrmPage() {
                         <div className="font-medium">{opp.title}</div>
                         <div className="text-xs opacity-70">
                           {opp.customer.name} · Value:{" "}
-                          {Number(opp.value).toLocaleString("en-IN")}
+                          {money(opp.value)}
                         </div>
                       </div>
                       <select
@@ -858,7 +859,7 @@ export default function CrmPage() {
                             {item.type} ·{" "}
                             {item.customer?.name ?? item.lead?.name ?? ""}
                           </span>
-                          <span>{item.occurredAt.slice(0, 10)}</span>
+                          <span>{date(item.occurredAt)}</span>
                         </div>
                         <p className="mt-1">{item.summary}</p>
                       </div>
@@ -892,7 +893,7 @@ export default function CrmPage() {
                       <input
                         required
                         type="date"
-                        value={fuForm.dueDate}
+                        value={followUpDate}
                         onChange={(e) =>
                           setFuForm({ ...fuForm, dueDate: e.target.value })
                         }
@@ -941,7 +942,7 @@ export default function CrmPage() {
                           </span>
                         </div>
                         <span className="text-xs opacity-60">
-                          {fu.dueDate.slice(0, 10)}
+                          {day(fu.dueDate)}
                         </span>
                       </button>
                     ))}

@@ -38,9 +38,13 @@ export class AuthMailQueue {
     private readonly mail: MailService,
   ) {}
 
+  get isAvailable(): boolean {
+    return this.mail.isAvailable;
+  }
+
   /** Refuses early, and for everyone alike, when nothing could be sent. */
   assertAvailable(): void {
-    if (!this.mail.isAvailable) {
+    if (!this.isAvailable) {
       throw new ServiceUnavailableException(
         'Email delivery is not configured on this server',
       );

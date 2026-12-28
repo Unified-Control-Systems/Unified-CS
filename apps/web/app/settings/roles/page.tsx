@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
+import { errorText } from "@/components/settings/form-fields";
 import {
   ErrorMessage,
   LoadingPanel,
@@ -49,9 +50,6 @@ type Selection = { kind: "none" | "new" } | { kind: "role"; id: string };
 
 const INPUT =
   "w-full rounded-lg border border-[var(--border-strong)] bg-transparent px-3 py-2 text-sm";
-
-const errorText = (err: unknown, fallback: string) =>
-  err instanceof Error ? err.message : fallback;
 
 export default function RolesSettingsPage() {
   const access = usePermissions();
