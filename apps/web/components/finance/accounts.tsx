@@ -17,7 +17,7 @@ import {
 import { erpFetch } from "@/lib/erp-client";
 import type { OrganizationFormat } from "@/lib/organization-config";
 import type { Account, AccountType } from "./types";
-import { useFinanceData } from "./use-finance-data";
+import { useErpData } from "@/lib/use-erp-data";
 
 const TYPES: Record<AccountType, { title: string; option: string }> = {
   MONEY: {
@@ -35,7 +35,7 @@ export function Accounts({
   format: OrganizationFormat;
   canEdit: boolean;
 }) {
-  const { data, error, reload } = useFinanceData<Account[]>("finance/accounts");
+  const { data, error, reload } = useErpData<Account[]>("finance/accounts");
   const [editing, setEditing] = useState<Account | "new" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 

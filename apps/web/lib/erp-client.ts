@@ -6,10 +6,7 @@ export interface ShellSession {
   unreadNotifications?: number;
 }
 
-export async function erpFetch<T>(
-  path: string,
-  options?: RequestInit,
-): Promise<T> {
+async function request(path: string, options?: RequestInit) {
   const response = await fetch(`/api/erp/${path}`, {
     ...options,
     headers: {
@@ -24,8 +21,8 @@ export async function erpFetch<T>(
     throw new Error("Authentication required");
   }
 
-  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
     throw new Error(
       typeof data?.message === "string"
         ? data.message
@@ -35,7 +32,26 @@ export async function erpFetch<T>(
     );
   }
 
-  return data as T;
+  return response;
+}
+
+export async function erpFetch<T>(
+  path: string,
+  options?: RequestInit,
+): Promise<T> {
+  const response = await request(path, options);
+  return (await response.json().catch(() => ({}))) as T;
+}
+
+/** Saves what the API answers as a file. */
+export async function erpDownload(path: string, fileName: string) {
+  const url = URL.createObjectURL(await (await request(path)).blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  // The browser needs the address until it has started saving.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export async function loadShellSession(): Promise<ShellSession> {

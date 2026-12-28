@@ -7,7 +7,7 @@ import { erpFetch } from "@/lib/erp-client";
  * Loads `path` again whenever it changes. The last answer stays in `data`
  * while the next one is on its way, with `loading` set.
  */
-export function useFinanceData<T>(path: string) {
+export function useErpData<T>(path: string) {
   const [version, setVersion] = useState(0);
   const [state, setState] = useState<{
     key: string;

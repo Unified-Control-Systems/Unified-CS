@@ -53,81 +53,40 @@ export class DashboardService {
       );
     }
 
-    // Every signed-in user loads this overview, but the audit trail names
-    // people and their actions, so it needs an explicit permission.
-    const canViewActivity =
-      await this.authorizationService.hasPermissions(
-        { sub: userId, organizationId },
-        ['organization.read'],
-      );
+    // Every signed-in user loads this overview, so each figure depends on the
+    // permission to read what it counts. The audit trail names people and
+    // their actions, so it needs a permission too.
+    const permissions = await this.authorizationService.getUsablePermissions({
+      sub: userId,
+      organizationId,
+    });
+    const canViewActivity = permissions.includes('organization.read');
 
-    // Every organization-owned query is scoped by organizationId.
     const [
-      totalUsers,
-      activeUsers,
-      invitedUsers,
-      suspendedUsers,
-      totalBranches,
-      activeBranches,
-      totalDepartments,
-      activeDepartments,
-      totalRoles,
+      users,
+      branches,
+      departments,
+      roles,
       recentActivity,
       unreadNotifications,
     ] = await Promise.all([
-      this.prisma.user.count({
-        where: { organizationId },
-      }),
+      permissions.includes('users.read')
+        ? this.countUsers(organizationId)
+        : null,
 
-      this.prisma.user.count({
-        where: {
-          organizationId,
-          status: 'ACTIVE',
-          isActive: true,
-        },
-      }),
+      canViewActivity
+        ? this.prisma.branch.count({ where: { organizationId, isActive: true } })
+        : null,
 
-      this.prisma.user.count({
-        where: {
-          organizationId,
-          status: 'INVITED',
-          isActive: true,
-        },
-      }),
+      canViewActivity
+        ? this.prisma.department.count({
+            where: { organizationId, isActive: true },
+          })
+        : null,
 
-      this.prisma.user.count({
-        where: {
-          organizationId,
-          status: 'SUSPENDED',
-          isActive: true,
-        },
-      }),
-
-      this.prisma.branch.count({
-        where: { organizationId },
-      }),
-
-      this.prisma.branch.count({
-        where: {
-          organizationId,
-          isActive: true,
-        },
-      }),
-
-      this.prisma.department.count({
-        where: { organizationId },
-      }),
-
-      this.prisma.department.count({
-        where: {
-          organizationId,
-          isActive: true,
-        },
-      }),
-
-      this.prisma.role.count({
-        where: { organizationId },
-      }),
+      permissions.includes('roles.read')
+        ? this.prisma.role.count({ where: { organizationId } })
+        : null,
 
       canViewActivity
         ? this.prisma.auditLog.findMany({
@@ -176,34 +135,30 @@ export class DashboardService {
         email: user.email,
       },
 
-      metrics: {
-        users: {
-          total: totalUsers,
-          active: activeUsers,
-          invited: invitedUsers,
-          suspended: suspendedUsers,
-        },
-
-        branches: {
-          total: totalBranches,
-          active: activeBranches,
-        },
-
-        departments: {
-          total: totalDepartments,
-          active: activeDepartments,
-        },
-
-        roles: {
-          total: totalRoles,
-        },
-      },
+      /** Null where the user may not read what is counted. */
+      metrics: { users, branches, departments, roles },
 
       canViewActivity,
 
       recentActivity,
 
       unreadNotifications,
+    };
+  }
+
+  private async countUsers(organizationId: string) {
+    const rows = await this.prisma.user.groupBy({
+      by: ['status'],
+      where: { organizationId, isActive: true },
+      _count: true,
+    });
+    const count = (status: string) =>
+      rows.find((row) => row.status === status)?._count ?? 0;
+
+    return {
+      active: count('ACTIVE'),
+      invited: count('INVITED'),
+      suspended: count('SUSPENDED'),
     };
   }
 }

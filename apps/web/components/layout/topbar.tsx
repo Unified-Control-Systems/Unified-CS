@@ -8,7 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   Menu,
@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import type { DashboardUser } from "./app-shell";
+import { areaName } from "./sidebar";
 
 interface TopbarProps {
   onMenuClick: () => void;
@@ -94,6 +95,7 @@ export function Topbar({
   unreadNotifications = 0,
 }: TopbarProps) {
   const router = useRouter();
+  const pathname = usePathname();
 
   const { resolvedTheme, setTheme } = useTheme();
 
@@ -298,7 +300,9 @@ export function Topbar({
         <div className="breadcrumb">
           <span className="breadcrumb-muted">Workspace</span>
           <span className="breadcrumb-separator">/</span>
-          <span className="breadcrumb-current">Dashboard</span>
+          <span className="breadcrumb-current">
+            {areaName(pathname) ?? "Dashboard"}
+          </span>
         </div>
       </div>
 

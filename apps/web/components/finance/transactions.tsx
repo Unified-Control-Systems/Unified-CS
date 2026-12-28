@@ -15,7 +15,7 @@ import {
 } from "@/components/settings/settings-page";
 import { erpFetch } from "@/lib/erp-client";
 import type { OrganizationFormat } from "@/lib/organization-config";
-import { Pager } from "./pager";
+import { Pager } from "@/components/pager";
 import {
   TYPE_LABEL,
   type Account,
@@ -23,7 +23,7 @@ import {
   type Transaction,
   type TransactionType,
 } from "./types";
-import { useFinanceData } from "./use-finance-data";
+import { useErpData } from "@/lib/use-erp-data";
 
 const NO_FILTER = { search: "", type: "", accountId: "", from: "", to: "" };
 
@@ -46,10 +46,8 @@ export function Transactions({
   for (const [key, value] of Object.entries(filter)) {
     if (value) query.set(key, value);
   }
-  const list = useFinanceData<Page<Transaction>>(
-    `finance/transactions?${query}`,
-  );
-  const accounts = useFinanceData<Account[]>("finance/accounts");
+  const list = useErpData<Page<Transaction>>(`finance/transactions?${query}`);
+  const accounts = useErpData<Account[]>("finance/accounts");
 
   function applyFilter(change: Partial<typeof NO_FILTER>) {
     setFilter((prev) => ({ ...prev, ...change }));

@@ -78,10 +78,14 @@ function arrange(day: string, format: DateFormat): string {
 export interface OrganizationFormat {
   /** An amount in the organization's currency. */
   money: (amount: number | string) => string;
+  /** The same, shortened for the axis of a chart: ₹1.2L or $120K. */
+  shortMoney: (amount: number) => string;
   /** The day of a moment in time, such as when something was received. */
   date: (moment: string) => string;
   /** A calendar date without a time, such as a due date. */
   day: (date: string) => string;
+  /** "2026-12" as Dec 2026. */
+  month: (value: string) => string;
   /** YYYY-MM-DD for date fields: today, or that many days from now. */
   today: (addDays?: number) => string;
   /** The organization's tax, for suggesting an amount. */
@@ -99,10 +103,21 @@ export function createOrganizationFormat(
       ? { style: "currency", currency: config.currency }
       : { minimumFractionDigits: 2, maximumFractionDigits: 2 },
   );
+  const shortAmounts = new Intl.NumberFormat(locale, {
+    ...(config && { style: "currency", currency: config.currency }),
+    notation: "compact",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 1,
+  });
   const format = config?.dateFormat ?? "YYYY-MM-DD";
 
   return {
     money: (amount) => amounts.format(Number(amount)),
+    shortMoney: (amount) => shortAmounts.format(amount),
+    month: (value) => {
+      const [year, month] = value.split("-");
+      return `${MONTHS[Number(month) - 1]} ${year}`;
+    },
     date: (moment) =>
       arrange(calendarDay(new Date(moment), config?.timeZone), format),
     day: (date) => arrange(date.slice(0, 10), format),

@@ -24,6 +24,10 @@
   --primary-soft: #eff6ff;
   --primary-border: #dbeafe;
 
+  /* Series of charts, checked for colour blindness and contrast. */
+  --chart-1: #2563eb;
+  --chart-2: #eb6834;
+
   --success: #15803d;
   --success-soft: #f0fdf4;
 
@@ -62,6 +66,9 @@
   --primary-hover: #93c5fd;
   --primary-soft: #172d4c;
   --primary-border: #26466e;
+
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
 
   --success: #4ade80;
   --success-soft: #142b23;
@@ -1235,6 +1242,7 @@ a {
   font-size: 25px;
   font-weight: 750;
   letter-spacing: -0.8px;
+  overflow-wrap: anywhere;
 }
 
 .metric-bottom {

@@ -12,6 +12,7 @@ import {
   JwtAuthGuard,
 } from '../auth/guards/jwt-auth.guard.js';
 
+import { DashboardInsightsService } from './dashboard-insights.service.js';
 import { DashboardService } from './dashboard.service.js';
 
 interface AuthenticatedRequest extends Request {
@@ -23,6 +24,7 @@ interface AuthenticatedRequest extends Request {
 export class DashboardController {
   constructor(
     private readonly dashboardService: DashboardService,
+    private readonly insights: DashboardInsightsService,
   ) {}
 
   @Get('overview')
@@ -31,5 +33,11 @@ export class DashboardController {
       userId: request.user.sub,
       organizationId: request.user.organizationId,
     });
+  }
+
+  /** Separate from the overview, which every page loads for its frame. */
+  @Get('insights')
+  getInsights(@Req() request: AuthenticatedRequest) {
+    return this.insights.getInsights(request.user);
   }
 }

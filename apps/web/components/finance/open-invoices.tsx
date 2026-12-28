@@ -8,9 +8,9 @@ import {
   LoadingPanel,
 } from "@/components/settings/settings-page";
 import type { OrganizationFormat } from "@/lib/organization-config";
-import { Pager } from "./pager";
+import { Pager } from "@/components/pager";
 import type { OpenInvoice, Page } from "./types";
-import { useFinanceData } from "./use-finance-data";
+import { useErpData } from "@/lib/use-erp-data";
 
 const KINDS = {
   receivable: {
@@ -57,7 +57,7 @@ function InvoiceTable({
 }) {
   const { title, party, empty, link, permission } = KINDS[kind];
   const [page, setPage] = useState(1);
-  const { data, error, loading, reload } = useFinanceData<Page<OpenInvoice>>(
+  const { data, error, loading, reload } = useErpData<Page<OpenInvoice>>(
     `finance/open-invoices?kind=${kind}&page=${page}`,
   );
   const { money, day } = format;

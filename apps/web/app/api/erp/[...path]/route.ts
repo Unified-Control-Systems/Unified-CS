@@ -103,9 +103,28 @@ async function handleProxy(
       );
     }
 
-    const text = await apiResponse.text();
-    const data = text ? JSON.parse(text) : {};
-    const response = NextResponse.json(data, { status: apiResponse.status });
+    const isCsv = apiResponse.headers
+      .get("content-type")
+      ?.startsWith("text/csv");
+    let response: NextResponse;
+    if (isCsv) {
+      // Always a download, never a page. The bytes stay as they are, because
+      // reading them as text would drop the mark that Excel needs.
+      response = new NextResponse(await apiResponse.arrayBuffer(), {
+        status: apiResponse.status,
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition":
+            apiResponse.headers.get("content-disposition") ?? "attachment",
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "no-store",
+        },
+      });
+    } else {
+      const text = await apiResponse.text();
+      const data = text ? JSON.parse(text) : {};
+      response = NextResponse.json(data, { status: apiResponse.status });
+    }
 
     if (refreshedTokens) {
       setAuthCookies(response, refreshedTokens);

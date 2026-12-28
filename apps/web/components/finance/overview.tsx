@@ -8,8 +8,9 @@ import {
   LoadingPanel,
 } from "@/components/settings/settings-page";
 import type { OrganizationFormat } from "@/lib/organization-config";
+import { BarList } from "@/components/charts/bar-list";
 import type { Summary } from "./types";
-import { useFinanceData } from "./use-finance-data";
+import { useErpData } from "@/lib/use-erp-data";
 
 type Preset = "month" | "last-month" | "year" | "all" | "custom";
 
@@ -40,7 +41,7 @@ export function Overview({ format }: { format: OrganizationFormat }) {
     ...(from && { from }),
     ...(to && { to }),
   });
-  const { data, error, loading, reload } = useFinanceData<Summary>(
+  const { data, error, loading, reload } = useErpData<Summary>(
     `finance/summary?${query}`,
   );
   const { money } = format;
@@ -223,29 +224,15 @@ function Breakdown({
           Nothing in this period.
         </p>
       ) : (
-        <ul className="mt-3 space-y-3 text-sm">
-          {rows.map(({ accountId, name, amount }) => (
-            <li key={accountId}>
-              <div className="flex justify-between gap-3">
-                <span>{name}</span>
-                <span className="font-medium tabular-nums">
-                  {money(amount)}
-                </span>
-              </div>
-              <div
-                aria-hidden
-                className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--surface-hover)]"
-              >
-                <div
-                  className="h-full rounded-full bg-[var(--primary)]"
-                  style={{
-                    width: `${total > 0 ? (Number(amount) / total) * 100 : 0}%`,
-                  }}
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
+        <BarList
+          of={total}
+          items={rows.map(({ accountId, name, amount }) => ({
+            key: accountId,
+            label: name,
+            value: Number(amount),
+            text: money(amount),
+          }))}
+        />
       )}
     </section>
   );

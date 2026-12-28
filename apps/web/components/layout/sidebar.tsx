@@ -101,6 +101,14 @@ const navigation: { label: string; items: NavigationItem[] }[] = [
         name: "Reports",
         href: "/reports",
         icon: ChartNoAxesCombined,
+        anyOf: [
+          "sales.read",
+          "purchasing.read",
+          "inventory.read",
+          "hr.read",
+          "crm.read",
+          "finance.read",
+        ],
       },
     ],
   },
@@ -141,6 +149,14 @@ const navigation: { label: string; items: NavigationItem[] }[] = [
     ],
   },
 ];
+
+/** The name of the area an address belongs to, as in the menu. */
+export function areaName(pathname: string): string | undefined {
+  return navigation
+    .flatMap(({ items }) => items)
+    .filter(({ href }) => pathname === href || pathname.startsWith(`${href}/`))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.name;
+}
 
 export function Sidebar({
   mobileOpen,
