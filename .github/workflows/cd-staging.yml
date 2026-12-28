@@ -12,8 +12,6 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  API_IMAGE: ghcr.io/${{ github.repository_owner }}/unified-cs-api
-  WEB_IMAGE: ghcr.io/${{ github.repository_owner }}/unified-cs-web
 
 jobs:
   validate-compose-and-build-images:
@@ -22,6 +20,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Set image names
+        # Registries accept only lower case, and the owner's name has capitals.
+        run: |
+          echo "API_IMAGE=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/unified-cs-api" >> "$GITHUB_ENV"
+          echo "WEB_IMAGE=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/unified-cs-web" >> "$GITHUB_ENV"
 
       - name: Validate production Docker Compose schema
         env:
@@ -46,7 +50,7 @@ jobs:
         with:
           images: ${{ env.API_IMAGE }}
           tags: |
-            type=sha,prefix=sha-
+            type=sha,format=long,prefix=sha-
             type=raw,value=staging,enable={{is_default_branch}}
 
       - name: Extract web image tags
@@ -55,7 +59,7 @@ jobs:
         with:
           images: ${{ env.WEB_IMAGE }}
           tags: |
-            type=sha,prefix=sha-
+            type=sha,format=long,prefix=sha-
             type=raw,value=staging,enable={{is_default_branch}}
 
       - name: Build and push API image
@@ -94,6 +98,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set image names
+        # Registries accept only lower case, and the owner's name has capitals.
+        run: |
+          echo "API_IMAGE=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/unified-cs-api" >> "$GITHUB_ENV"
+          echo "WEB_IMAGE=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/unified-cs-web" >> "$GITHUB_ENV"
+
       - name: Check staging deployment credentials
         id: check_creds
         run: |
@@ -116,17 +126,9 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/staging_key
           chmod 600 ~/.ssh/staging_key
-          ssh -o StrictHostKeyChecking=accept-new -i ~/.ssh/staging_key "${DEPLOY_USER}@${DEPLOY_HOST}" <<EOF
-            set -euo pipefail
-            cd "${DEPLOY_DIR}"
-            ./scripts/db/backup-postgres.sh || true
-            export API_IMAGE="${{ env.API_IMAGE }}:${IMAGE_TAG}"
-            export WEB_IMAGE="${{ env.WEB_IMAGE }}:${IMAGE_TAG}"
-            docker compose -f docker-compose.prod.yml pull api web
-            docker compose -f docker-compose.prod.yml up -d postgres redis
-            docker compose -f docker-compose.prod.yml run --rm api npx prisma migrate deploy --config prisma7.config.ts
-            docker compose -f docker-compose.prod.yml up -d api web
-          EOF
+          ssh -o StrictHostKeyChecking=accept-new -i ~/.ssh/staging_key "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "API_IMAGE='${API_IMAGE}:${IMAGE_TAG}' WEB_IMAGE='${WEB_IMAGE}:${IMAGE_TAG}' bash -s -- '${DEPLOY_DIR}'" \
+            < scripts/ops/deploy.sh
 
       - name: Run remote staging uptime verification
         if: steps.check_creds.outputs.configured == 'true' && vars.STAGING_API_HEALTH_URL != ''
