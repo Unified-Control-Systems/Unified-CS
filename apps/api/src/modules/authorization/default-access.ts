@@ -206,6 +206,21 @@ export const DEFAULT_PERMISSIONS: readonly DefaultPermission[] = [
     description: 'Record goods receipts against purchase orders',
   },
   {
+    resource: 'finance',
+    action: 'read',
+    description: 'View accounts, transactions, and the financial summary',
+  },
+  {
+    resource: 'finance',
+    action: 'create',
+    description: 'Record income, expenses, and transfers',
+  },
+  {
+    resource: 'finance',
+    action: 'update',
+    description: 'Manage finance accounts and void transactions',
+  },
+  {
     resource: 'files',
     action: 'read',
     description: 'View and download uploaded files',
@@ -279,6 +294,9 @@ export const DEFAULT_ROLES: readonly DefaultRole[] = [
     name: 'ACCOUNTANT',
     description: 'Finance and accounting access',
     permissions: [
+      'finance.read',
+      'finance.create',
+      'finance.update',
       'sales.read',
       'sales.invoice',
       'purchasing.read',

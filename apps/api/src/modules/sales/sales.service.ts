@@ -18,6 +18,7 @@ import { PrismaService } from '../../common/database/prisma.service.js';
 import { lockTenantRow } from '../../common/database/row-lock.js';
 import { QueuesService } from '../../common/queues/queues.service.js';
 import { generateDocumentNumber } from '../../common/utils/document-number.js';
+import { postPayment } from '../finance/post-payment.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
 import { readSettings } from '../organizations/organization-settings.js';
 import {
@@ -892,6 +893,7 @@ export class SalesService {
       await lockTenantRow(tx, 'SalesInvoice', organizationId, invoiceId);
       const invoice = await tx.salesInvoice.findFirst({
         where: { id: invoiceId, organizationId },
+        include: { customer: { select: { name: true } } },
       });
       if (!invoice) throw new NotFoundException('Sales invoice not found');
 
@@ -937,6 +939,12 @@ export class SalesService {
           notes: dto.notes?.trim(),
           recordedById: userId,
         },
+      });
+
+      await postPayment(tx, 'CUSTOMER', payment, {
+        ...invoice,
+        paidBefore: currentPaid,
+        party: invoice.customer.name,
       });
 
       const updatedInvoice = await tx.salesInvoice.update({

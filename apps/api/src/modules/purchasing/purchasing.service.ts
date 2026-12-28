@@ -19,6 +19,7 @@ import { PrismaService } from '../../common/database/prisma.service.js';
 import { lockTenantRow } from '../../common/database/row-lock.js';
 import { QueuesService } from '../../common/queues/queues.service.js';
 import { generateDocumentNumber } from '../../common/utils/document-number.js';
+import { postPayment } from '../finance/post-payment.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
 import {
   CreateGoodsReceiptDto,
@@ -773,6 +774,7 @@ export class PurchasingService {
       await lockTenantRow(tx, 'SupplierInvoice', organizationId, invoiceId);
       const invoice = await tx.supplierInvoice.findFirst({
         where: { id: invoiceId, organizationId },
+        include: { supplier: { select: { name: true } } },
       });
       if (!invoice) throw new NotFoundException('Supplier invoice not found');
 
@@ -818,6 +820,12 @@ export class PurchasingService {
           notes: dto.notes?.trim(),
           recordedById: userId,
         },
+      });
+
+      await postPayment(tx, 'SUPPLIER', payment, {
+        ...invoice,
+        paidBefore: currentPaid,
+        party: invoice.supplier.name,
       });
 
       const updatedInvoice = await tx.supplierInvoice.update({

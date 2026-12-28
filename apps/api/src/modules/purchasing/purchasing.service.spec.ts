@@ -6,7 +6,10 @@ import {
   PurchaseRequestStatus,
   SupplierInvoiceStatus,
 } from '../../generated/prisma/client.js';
+import { postPayment } from '../finance/post-payment.js';
 import { PurchasingService } from './purchasing.service.js';
+
+vi.mock('../finance/post-payment.js', () => ({ postPayment: vi.fn() }));
 
 describe('PurchasingService', () => {
   const orgId = '11111111-1111-1111-1111-111111111111';
@@ -159,6 +162,7 @@ describe('PurchasingService', () => {
       id: 'sinv-1',
       invoiceNumber: 'SINV-1',
       supplierId,
+      supplier: { name: 'Maker' },
       totalAmount: 500,
       paidAmount: 0,
       status: SupplierInvoiceStatus.PENDING,
@@ -178,5 +182,11 @@ describe('PurchasingService', () => {
     });
 
     expect(result.invoice.status).toBe(SupplierInvoiceStatus.PAID);
+    expect(postPayment).toHaveBeenCalledWith(
+      mockTx,
+      'SUPPLIER',
+      { id: 'spay-1' },
+      expect.objectContaining({ paidBefore: 0, party: 'Maker' }),
+    );
   });
 });

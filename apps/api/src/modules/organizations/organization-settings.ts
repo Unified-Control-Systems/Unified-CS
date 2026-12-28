@@ -12,6 +12,7 @@ export const SWITCHABLE_MODULES = {
   inventory: { label: 'Inventory', requires: [] },
   sales: { label: 'Sales', requires: ['crm', 'inventory'] },
   purchasing: { label: 'Purchasing', requires: ['inventory'] },
+  finance: { label: 'Finance', requires: [] },
 } as const satisfies Record<
   string,
   { label: string; requires: readonly string[] }
@@ -52,6 +53,7 @@ const DEFAULT_SETTINGS = {
     inventory: true,
     sales: true,
     purchasing: true,
+    finance: true,
   } satisfies Record<ModuleKey, boolean>,
 };
 

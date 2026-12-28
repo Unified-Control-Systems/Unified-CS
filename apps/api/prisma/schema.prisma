@@ -168,6 +168,18 @@ enum SupplierInvoiceStatus {
   VOID
 }
 
+enum FinanceAccountType {
+  MONEY
+  INCOME
+  EXPENSE
+}
+
+enum FinanceTransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+}
+
 model Organization {
   id          String  @id @default(uuid()) @db.Uuid
   name        String
@@ -196,22 +208,22 @@ model Organization {
   interactions      Interaction[]
   followUps         FollowUp[]
 
-  categories         Category[]
-  products           Product[]
-  warehouses         Warehouse[]
-  suppliers          Supplier[]
-  stocks             Stock[]
-  stockMovements     StockMovement[]
-  stockAdjustments   StockAdjustment[]
-  stockTransfers     StockTransfer[]
-  stockTransferItems StockTransferItem[]
-  quotations         Quotation[]
-  quotationItems     QuotationItem[]
-  salesOrders        SalesOrder[]
-  salesOrderItems    SalesOrderItem[]
-  stockReservations  StockReservation[]
-  salesInvoices      SalesInvoice[]
-  customerPayments   CustomerPayment[]
+  categories           Category[]
+  products             Product[]
+  warehouses           Warehouse[]
+  suppliers            Supplier[]
+  stocks               Stock[]
+  stockMovements       StockMovement[]
+  stockAdjustments     StockAdjustment[]
+  stockTransfers       StockTransfer[]
+  stockTransferItems   StockTransferItem[]
+  quotations           Quotation[]
+  quotationItems       QuotationItem[]
+  salesOrders          SalesOrder[]
+  salesOrderItems      SalesOrderItem[]
+  stockReservations    StockReservation[]
+  salesInvoices        SalesInvoice[]
+  customerPayments     CustomerPayment[]
   purchaseRequests     PurchaseRequest[]
   purchaseRequestItems PurchaseRequestItem[]
   purchaseOrders       PurchaseOrder[]
@@ -220,6 +232,8 @@ model Organization {
   goodsReceiptItems    GoodsReceiptItem[]
   supplierInvoices     SupplierInvoice[]
   supplierPayments     SupplierPayment[]
+  financeAccounts      FinanceAccount[]
+  financeTransactions  FinanceTransaction[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -265,17 +279,19 @@ model User {
   createdInteractions Interaction[]  @relation("InteractionCreator")
   assignedFollowUps   FollowUp[]     @relation("FollowUpAssignee")
 
-  stockMovements   StockMovement[]   @relation("StockMovementCreator")
-  stockAdjustments StockAdjustment[] @relation("StockAdjuster")
-  stockTransfers   StockTransfer[]   @relation("StockTransferInitiator")
-  quotations       Quotation[]       @relation("QuotationCreator")
-  salesOrders      SalesOrder[]      @relation("SalesOrderCreator")
-  customerPayments CustomerPayment[] @relation("CustomerPaymentRecorder")
-  requestedPurchases PurchaseRequest[] @relation("PurchaseRequester")
-  approvedPurchases  PurchaseRequest[] @relation("PurchaseApprover")
-  purchaseOrders     PurchaseOrder[]   @relation("PurchaseOrderCreator")
-  goodsReceipts      GoodsReceipt[]    @relation("GoodsReceiver")
-  supplierPayments   SupplierPayment[] @relation("SupplierPaymentRecorder")
+  stockMovements       StockMovement[]      @relation("StockMovementCreator")
+  stockAdjustments     StockAdjustment[]    @relation("StockAdjuster")
+  stockTransfers       StockTransfer[]      @relation("StockTransferInitiator")
+  quotations           Quotation[]          @relation("QuotationCreator")
+  salesOrders          SalesOrder[]         @relation("SalesOrderCreator")
+  customerPayments     CustomerPayment[]    @relation("CustomerPaymentRecorder")
+  requestedPurchases   PurchaseRequest[]    @relation("PurchaseRequester")
+  approvedPurchases    PurchaseRequest[]    @relation("PurchaseApprover")
+  purchaseOrders       PurchaseOrder[]      @relation("PurchaseOrderCreator")
+  goodsReceipts        GoodsReceipt[]       @relation("GoodsReceiver")
+  supplierPayments     SupplierPayment[]    @relation("SupplierPaymentRecorder")
+  recordedTransactions FinanceTransaction[] @relation("FinanceTransactionRecorder")
+  voidedTransactions   FinanceTransaction[] @relation("FinanceTransactionVoider")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -435,7 +451,7 @@ model Department {
 
   branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
-  users User[]
+  users     User[]
   employees Employee[]
 
   createdAt DateTime @default(now())
@@ -531,7 +547,6 @@ model Setting {
   @@index([organizationId])
 }
 
-
 // -----------------------------------------------------------------------------
 // HR Module Models
 // -----------------------------------------------------------------------------
@@ -556,21 +571,21 @@ model Designation {
 }
 
 model Employee {
-  id             String         @id @default(uuid()) @db.Uuid
-  organizationId String         @db.Uuid
-  userId         String?        @unique @db.Uuid
-  employeeCode   String
-  firstName      String
-  lastName       String
-  email          String
-  phone          String?
-  branchId       String?        @db.Uuid
-  departmentId   String?        @db.Uuid
-  designationId  String?        @db.Uuid
-  joiningDate    DateTime?
-  employmentType EmploymentType @default(FULL_TIME)
-  status         EmployeeStatus @default(ACTIVE)
-  address        String?
+  id               String         @id @default(uuid()) @db.Uuid
+  organizationId   String         @db.Uuid
+  userId           String?        @unique @db.Uuid
+  employeeCode     String
+  firstName        String
+  lastName         String
+  email            String
+  phone            String?
+  branchId         String?        @db.Uuid
+  departmentId     String?        @db.Uuid
+  designationId    String?        @db.Uuid
+  joiningDate      DateTime?
+  employmentType   EmploymentType @default(FULL_TIME)
+  status           EmployeeStatus @default(ACTIVE)
+  address          String?
   emergencyContact String?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -679,11 +694,11 @@ model Lead {
   assignedToId   String?    @db.Uuid
   notes          String?
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  assignedTo   User?         @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  convertedCustomer Customer? @relation("LeadConversion")
-  interactions Interaction[]
-  followUps    FollowUp[]
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignedTo        User?         @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  convertedCustomer Customer?     @relation("LeadConversion")
+  interactions      Interaction[]
+  followUps         FollowUp[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -704,8 +719,8 @@ model Customer {
   convertedFromLeadId String? @unique @db.Uuid
   isActive            Boolean @default(true)
 
-  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  convertedFromLead Lead?         @relation("LeadConversion", fields: [convertedFromLeadId], references: [id], onDelete: SetNull)
+  organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  convertedFromLead Lead?             @relation("LeadConversion", fields: [convertedFromLeadId], references: [id], onDelete: SetNull)
   contacts          Contact[]
   opportunities     Opportunity[]
   interactions      Interaction[]
@@ -845,28 +860,28 @@ model Category {
 }
 
 model Product {
-  id            String  @id @default(uuid()) @db.Uuid
-  organizationId String @db.Uuid
-  categoryId    String? @db.Uuid
-  sku           String
-  barcode       String?
-  name          String
-  description   String?
-  unitOfMeasure String  @default("UNIT")
-  costPrice     Decimal @default(0) @db.Decimal(14, 2)
-  sellingPrice  Decimal @default(0) @db.Decimal(14, 2)
-  reorderLevel  Int     @default(0)
-  isActive      Boolean @default(true)
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  categoryId     String? @db.Uuid
+  sku            String
+  barcode        String?
+  name           String
+  description    String?
+  unitOfMeasure  String  @default("UNIT")
+  costPrice      Decimal @default(0) @db.Decimal(14, 2)
+  sellingPrice   Decimal @default(0) @db.Decimal(14, 2)
+  reorderLevel   Int     @default(0)
+  isActive       Boolean @default(true)
 
-  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  category           Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  stocks             Stock[]
-  stockMovements     StockMovement[]
-  stockAdjustments   StockAdjustment[]
-  stockTransferItems StockTransferItem[]
-  quotationItems     QuotationItem[]
-  salesOrderItems    SalesOrderItem[]
-  stockReservations  StockReservation[]
+  organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  category             Category?             @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  stocks               Stock[]
+  stockMovements       StockMovement[]
+  stockAdjustments     StockAdjustment[]
+  stockTransferItems   StockTransferItem[]
+  quotationItems       QuotationItem[]
+  salesOrderItems      SalesOrderItem[]
+  stockReservations    StockReservation[]
   purchaseRequestItems PurchaseRequestItem[]
   purchaseOrderItems   PurchaseOrderItem[]
   goodsReceiptItems    GoodsReceiptItem[]
@@ -891,13 +906,13 @@ model Warehouse {
   isDefault      Boolean @default(false)
   isActive       Boolean @default(true)
 
-  organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  branch            Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch            Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
   stocks            Stock[]
   stockMovements    StockMovement[]
   stockAdjustments  StockAdjustment[]
-  outgoingTransfers StockTransfer[]   @relation("TransferFromWarehouse")
-  incomingTransfers StockTransfer[]   @relation("TransferToWarehouse")
+  outgoingTransfers StockTransfer[]    @relation("TransferFromWarehouse")
+  incomingTransfers StockTransfer[]    @relation("TransferToWarehouse")
   salesOrders       SalesOrder[]
   stockReservations StockReservation[]
   purchaseOrders    PurchaseOrder[]
@@ -1234,6 +1249,8 @@ model CustomerPayment {
   customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Restrict)
   recordedBy   User?        @relation("CustomerPaymentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
 
+  financeTransaction FinanceTransaction?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1441,6 +1458,8 @@ model SupplierPayment {
   supplier        Supplier        @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   recordedBy      User?           @relation("SupplierPaymentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
 
+  financeTransaction FinanceTransaction?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1448,4 +1467,80 @@ model SupplierPayment {
   @@index([organizationId])
   @@index([supplierInvoiceId])
   @@index([supplierId])
+}
+
+// -----------------------------------------------------------------------------
+// Finance Module Models
+// -----------------------------------------------------------------------------
+
+/// Where money is kept (MONEY), or what it was received or spent for.
+model FinanceAccount {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @db.Uuid
+  code           String
+  name           String
+  type           FinanceAccountType
+  description    String?
+  /// Only for MONEY accounts: what was in it before the first transaction.
+  openingBalance Decimal            @default(0) @db.Decimal(14, 2)
+  /// Set on the accounts that recorded payments are posted to.
+  systemKey      String?
+  isActive       Boolean            @default(true)
+
+  organization      Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  transactions      FinanceTransaction[] @relation("FinanceTransactionAccount")
+  moneyTransactions FinanceTransaction[] @relation("FinanceTransactionMoneyAccount")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, code])
+  @@unique([organizationId, name])
+  @@unique([organizationId, systemKey])
+}
+
+/// Never edited or deleted. A mistake is voided and entered again.
+model FinanceTransaction {
+  id                String                 @id @default(uuid()) @db.Uuid
+  organizationId    String                 @db.Uuid
+  transactionNumber String
+  type              FinanceTransactionType
+  /// The calendar day in the organization's time zone.
+  date              DateTime               @db.Date
+  /// What was received or paid, including tax. Always positive.
+  amount            Decimal                @db.Decimal(14, 2)
+  /// The part of the amount that is tax.
+  taxAmount         Decimal                @default(0) @db.Decimal(14, 2)
+  /// The income or expense account. For a transfer, the account it goes to.
+  accountId         String                 @db.Uuid
+  /// Where the money came in or went out. For a transfer, where it leaves.
+  moneyAccountId    String                 @db.Uuid
+  description       String
+  party             String?
+  reference         String?
+  customerPaymentId String?                @unique @db.Uuid
+  supplierPaymentId String?                @unique @db.Uuid
+  recordedById      String?                @db.Uuid
+  voidedAt          DateTime?
+  voidedById        String?                @db.Uuid
+  voidReason        String?
+  /// Chosen by the client, so that sending the same entry twice records it once.
+  requestId         String?                @db.Uuid
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  account         FinanceAccount   @relation("FinanceTransactionAccount", fields: [accountId], references: [id], onDelete: NoAction)
+  moneyAccount    FinanceAccount   @relation("FinanceTransactionMoneyAccount", fields: [moneyAccountId], references: [id], onDelete: NoAction)
+  customerPayment CustomerPayment? @relation(fields: [customerPaymentId], references: [id], onDelete: NoAction)
+  supplierPayment SupplierPayment? @relation(fields: [supplierPaymentId], references: [id], onDelete: NoAction)
+  recordedBy      User?            @relation("FinanceTransactionRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  voidedBy        User?            @relation("FinanceTransactionVoider", fields: [voidedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, transactionNumber])
+  @@unique([organizationId, requestId])
+  @@index([organizationId, date])
+  @@index([accountId])
+  @@index([moneyAccountId])
 }

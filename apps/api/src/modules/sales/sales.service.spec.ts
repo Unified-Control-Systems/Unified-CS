@@ -6,7 +6,10 @@ import {
   SalesOrderStatus,
   StockReservationStatus,
 } from '../../generated/prisma/client.js';
+import { postPayment } from '../finance/post-payment.js';
 import { SalesService } from './sales.service.js';
+
+vi.mock('../finance/post-payment.js', () => ({ postPayment: vi.fn() }));
 
 describe('SalesService', () => {
   const orgId = '11111111-1111-1111-1111-111111111111';
@@ -117,6 +120,7 @@ describe('SalesService', () => {
       id: 'inv-1',
       invoiceNumber: 'INV-1',
       customerId,
+      customer: { name: 'Buyer' },
       totalAmount: 1000,
       paidAmount: 200,
       status: SalesInvoiceStatus.PARTIALLY_PAID,
@@ -135,11 +139,18 @@ describe('SalesService', () => {
       amount: 400,
     });
     expect(paid.invoice.status).toBe(SalesInvoiceStatus.PARTIALLY_PAID);
+    expect(postPayment).toHaveBeenCalledWith(
+      mockTx,
+      'CUSTOMER',
+      { id: 'pay-1' },
+      expect.objectContaining({ paidBefore: 200, party: 'Buyer' }),
+    );
 
     mockTx.salesInvoice.findFirst.mockResolvedValueOnce({
       id: 'inv-1',
       invoiceNumber: 'INV-1',
       customerId,
+      customer: { name: 'Buyer' },
       totalAmount: 1000,
       paidAmount: 600,
       status: SalesInvoiceStatus.PARTIALLY_PAID,
@@ -151,5 +162,6 @@ describe('SalesService', () => {
     await expect(
       service.recordPayment(orgId, userId, 'inv-1', { amount: 500 }),
     ).rejects.toThrow(BadRequestException);
+    expect(postPayment).toHaveBeenCalledTimes(1);
   });
 });

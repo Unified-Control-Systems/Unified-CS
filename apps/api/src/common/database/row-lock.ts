@@ -4,6 +4,8 @@ type LockableTable =
   | 'Branch'
   | 'Department'
   | 'Employee'
+  | 'FinanceAccount'
+  | 'FinanceTransaction'
   | 'PurchaseOrder'
   | 'PurchaseRequest'
   | 'Quotation'

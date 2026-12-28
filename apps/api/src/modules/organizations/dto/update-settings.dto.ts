@@ -139,6 +139,10 @@ export class ModuleSettingsDto {
   @IsOmittable()
   @IsBoolean()
   purchasing?: boolean;
+
+  @IsOmittable()
+  @IsBoolean()
+  finance?: boolean;
 }
 
 /** Every section and every field may be left out to keep what is saved. */
