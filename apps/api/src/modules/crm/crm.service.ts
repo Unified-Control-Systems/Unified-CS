@@ -1,9 +1,11 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 
+import { isForeignKeyError } from '../../common/database/database-errors.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
 import {
   CreateContactDto,
@@ -195,7 +197,14 @@ export class CrmService {
 
   async deleteCustomer(organizationId: string, id: string) {
     await this.assertCustomerInOrg(organizationId, id);
-    await this.prisma.customer.delete({ where: { id } });
+    try {
+      await this.prisma.customer.delete({ where: { id } });
+    } catch (error) {
+      if (!isForeignKeyError(error)) throw error;
+      throw new ConflictException(
+        'This customer is used by quotations, orders or invoices, so it cannot be deleted. Deactivate it instead',
+      );
+    }
     return { deleted: true, id };
   }
 

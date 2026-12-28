@@ -9,6 +9,7 @@ import {
   StockMovementType,
   StockTransferStatus,
 } from '../../generated/prisma/client.js';
+import { isForeignKeyError } from '../../common/database/database-errors.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
 import { generateDocumentNumber } from '../../common/utils/document-number.js';
 import { lockTenantRow } from '../../common/database/row-lock.js';
@@ -282,7 +283,17 @@ export class InventoryService {
       });
       return { deactivated: true, id };
     }
-    await this.prisma.product.delete({ where: { id } });
+    try {
+      await this.prisma.product.delete({ where: { id } });
+    } catch (error) {
+      if (!isForeignKeyError(error)) throw error;
+      // Documents still name it, such as a quotation or an order.
+      await this.prisma.product.update({
+        where: { id },
+        data: { isActive: false },
+      });
+      return { deactivated: true, id };
+    }
     return { deleted: true, id };
   }
 
@@ -401,7 +412,17 @@ export class InventoryService {
       });
       return { deactivated: true, id };
     }
-    await this.prisma.warehouse.delete({ where: { id } });
+    try {
+      await this.prisma.warehouse.delete({ where: { id } });
+    } catch (error) {
+      if (!isForeignKeyError(error)) throw error;
+      // Documents still name it, such as a quotation or an order.
+      await this.prisma.warehouse.update({
+        where: { id },
+        data: { isActive: false },
+      });
+      return { deactivated: true, id };
+    }
     return { deleted: true, id };
   }
 

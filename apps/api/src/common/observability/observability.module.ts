@@ -1,5 +1,6 @@
 import { Global, Injectable, Logger, Module, OnModuleInit } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
+import { DatabaseErrorInterceptor } from '../database/database-errors.js';
 import { validateEnv } from '../config/env.validation.js';
 import {
   createStructuredLogger,
@@ -33,6 +34,11 @@ export class EnvValidationService implements OnModuleInit {
     {
       provide: APP_INTERCEPTOR,
       useClass: RequestLoggingInterceptor,
+    },
+    // After the logging, so that it runs inside it.
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: DatabaseErrorInterceptor,
     },
   ],
   exports: [EnvValidationService],
