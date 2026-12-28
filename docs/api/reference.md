@@ -1,0 +1,289 @@
+# API reference
+
+Base address: `/api/v1`, for example `http://localhost:4000/api/v1/health`.
+There is no generated OpenAPI (Swagger) description yet. The exact validation
+rules of each body are in the module's `dto` folder under
+[`apps/api/src/modules`](../../apps/api/src/modules).
+
+## Conventions
+
+- **Format.** Requests and responses are JSON, except file upload and download.
+- **Sign-in.** Send `Authorization: Bearer <access token>`. The token comes from
+  `POST /auth/login` and lasts 15 minutes.
+- **Organization.** It is taken from the token. No route accepts an
+  organization ID.
+- **IDs** are UUIDs. A malformed one answers 400.
+- **Unknown fields** in a body are ignored.
+- **Success** answers with the data itself, without an envelope. `POST` answers
+  201 unless stated otherwise in the code.
+- **Lists** are not paged, except `GET /users` and `GET /users/:id/activity`,
+  which return `items`, `total`, `page`, `pageSize` and `totalPages`. Some other
+  lists have a fixed maximum, given below.
+- **`x-request-id`** is returned on requests that reach a handler, and is taken
+  over from the request when sent.
+
+Errors have this form. `message` is a list for validation errors.
+
+```json
+{
+  "statusCode": 403,
+  "message": "You do not have the required permissions",
+  "error": "Forbidden"
+}
+```
+
+| Status | Meaning                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------- |
+| 400    | Invalid input, or the document's status does not allow the action                                             |
+| 401    | Not signed in, or the session has ended                                                                       |
+| 403    | Permission missing, module turned off, or a safety rule applies                                               |
+| 404    | Not found in the caller's organization                                                                        |
+| 409    | Conflicts with existing data, such as a code already in use                                                   |
+| 429    | Too many attempts; `Retry-After` gives the seconds to wait                                                    |
+| 500    | Unexpected error; also returned today for some conflicts, see [Known gaps](../requirements/srs.md#known-gaps) |
+| 503    | Email is not configured or could not be queued                                                                |
+
+## Try it
+
+```bash
+API=http://localhost:4000/api/v1
+TOKEN=$(curl -s "$API/auth/login" -H 'Content-Type: application/json' \
+  -d '{"organizationSlug":"demo-organization","email":"admin@unified-cs.local","password":"Admin@12345"}' \
+  | node -pe 'JSON.parse(require("fs").readFileSync(0)).accessToken')
+curl -s "$API/inventory/products?search=scanner" -H "Authorization: Bearer $TOKEN"
+```
+
+This uses the [development data](../../README.md#getting-started).
+
+## Authentication
+
+Routes marked _public_ need no access token. Those marked _limited_ are rate-limited; the limits are in [Security](../security/overview.md#rate-limits).
+
+| Route                               | Permission         | Notes                                                                                                                                                                                  |
+| ----------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /auth/register`               | public, limited    | Creates an organization, its default roles and its first administrator. Body: `organizationName`, `organizationSlug`, `firstName`, `lastName`, `email`, `password`. 503 without email. |
+| `POST /auth/verify-email`           | public, limited    | Activates a registered account. Body: `token`.                                                                                                                                         |
+| `POST /auth/resend-verification`    | public, limited    | Body: `organizationSlug`, `email`. Answers 202 whether or not the account exists.                                                                                                      |
+| `POST /auth/forgot-password`        | public, limited    | Body: `organizationSlug`, `email`. Answers 202 whether or not the account exists.                                                                                                      |
+| `POST /auth/reset-password`         | public, limited    | Body: `token`, `password`. Ends every session of the user.                                                                                                                             |
+| `POST /auth/accept-invitation`      | public, limited    | Body: `token`, `password`. Returns `organizationSlug` and `email`, which are needed to sign in.                                                                                        |
+| `POST /auth/change-password`        | signed in, limited | Body: `currentPassword`, `newPassword`. Ends the user's other sessions.                                                                                                                |
+| `GET /auth/sessions`                | signed in          | The caller's active sessions; `current` marks this one.                                                                                                                                |
+| `POST /auth/sessions/revoke-others` | signed in          | Ends all sessions of the caller but this one.                                                                                                                                          |
+| `DELETE /auth/sessions/:id`         | signed in          | Ends one of the caller's sessions.                                                                                                                                                     |
+| `POST /auth/login`                  | public, limited    | Body: `organizationSlug`, `email`, `password`. Returns `accessToken`, `refreshToken` and `user`.                                                                                       |
+| `POST /auth/refresh`                | public, limited    | Body: `refreshToken`. Returns a new pair of tokens; the old refresh token is used up.                                                                                                  |
+| `POST /auth/logout`                 | public             | Body: `refreshToken`. Ends that session.                                                                                                                                               |
+| `GET /auth/me`                      | signed in          | Returns `userId` and `organizationId`.                                                                                                                                                 |
+
+## Permissions and roles
+
+The rules behind these routes are in [Roles and permissions](../security/rbac.md).
+
+| Route                               | Permission     | Notes                                                                                                    |
+| ----------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------- |
+| `GET /authorization/me/permissions` | signed in      | The caller's usable permissions, without those of modules that are off.                                  |
+| `GET /authorization/permissions`    | `roles.read`   | Every permission, grouped by resource.                                                                   |
+| `GET /roles`                        | `roles.read`   | Roles of the organization, and whether the caller may grant each.                                        |
+| `GET /roles/:id`                    | `roles.read`   | One role with its permissions.                                                                           |
+| `POST /roles`                       | `roles.create` | Body: `name` (capitals, digits, underscores), `description`.                                             |
+| `PATCH /roles/:id`                  | `roles.update` | Body: `name`, `description`. A system role cannot be renamed.                                            |
+| `DELETE /roles/:id`                 | `roles.delete` | Only for a custom role that nobody has.                                                                  |
+| `PUT /roles/:id/permissions`        | `roles.update` | Replaces the permissions. Body: `permissionIds`, optional `expectedPermissionIds`. Not for system roles. |
+
+## Users
+
+A caller cannot manage someone who has more permissions than they have. One-time tokens are returned once and stored only as a hash.
+
+| Route                              | Permission                           | Notes                                                                                                                                                 |
+| ---------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /users`                       | `users.read`                         | Paged. Query: `page`, `pageSize` (at most 100), `status`, `search`.                                                                                   |
+| `POST /users`                      | `users.create`, limited              | Invites a user. Body: `email`, `firstName`, `lastName`, `roleIds`, optional `phone`, `branchId`, `departmentId`. Returns a one-time invitation token. |
+| `PATCH /users/:id`                 | `users.update`                       | Body: `firstName`, `lastName`, `phone`, `branchId`, `departmentId`.                                                                                   |
+| `PUT /users/:id/status`            | `users.read`                         | Body: `status`: `ACTIVE`, `SUSPENDED` or `DEACTIVATED`. Also needs `users.delete` to deactivate, `users.update` otherwise.                            |
+| `POST /users/:id/invitation`       | `users.create`                       | New invitation link; the earlier one stops working.                                                                                                   |
+| `POST /users/:id/invitation/email` | `users.create`, limited              | Emails the invitation. 503 without email.                                                                                                             |
+| `POST /users/:id/password-reset`   | `users.update`                       | One-time link with which the user chooses a new password.                                                                                             |
+| `GET /users/:id/activity`          | `users.read` and `organization.read` | Paged audit entries of what the user did.                                                                                                             |
+| `GET /users/:id/roles`             | `users.read`                         | The user, their roles and effective permissions.                                                                                                      |
+| `PUT /users/:id/roles`             | `users.update` and `roles.read`      | Replaces the user's roles. Body: `roleIds`, optional `expectedRoleIds`.                                                                               |
+
+## Organization
+
+`Sales` needs CRM and Inventory, and `Purchasing` needs Inventory; other combinations of modules are refused.
+
+| Route                                 | Permission            | Notes                                                               |
+| ------------------------------------- | --------------------- | ------------------------------------------------------------------- |
+| `GET /organizations/me`               | `organization.read`   | The caller's organization.                                          |
+| `PATCH /organizations/me`             | `organization.update` | Body: `name`, `description`.                                        |
+| `GET /organizations/me/settings`      | `organization.read`   | Sections `profile`, `contact`, `regional`, `tax`, `modules`.        |
+| `PATCH /organizations/me/settings`    | `organization.update` | Any of the same sections. Only fields that are sent change.         |
+| `GET /organizations/me/configuration` | signed in             | Currency, time zone, date format, tax name and rate, and modules.   |
+| `GET /branches`                       | `organization.read`   | Branches with counts of what uses them.                             |
+| `POST /branches`                      | `organization.update` | Body: `name`, `code`, optional address and contact fields.          |
+| `PATCH /branches/:id`                 | `organization.update` | The same fields and `isActive`.                                     |
+| `DELETE /branches/:id`                | `organization.update` | 409 while users, employees, departments or warehouses belong to it. |
+| `GET /departments`                    | `organization.read`   | Departments with their branch and usage counts.                     |
+| `POST /departments`                   | `organization.update` | Body: `name`, `code`, optional `description`, `branchId`.           |
+| `PATCH /departments/:id`              | `organization.update` | The same fields and `isActive`.                                     |
+| `DELETE /departments/:id`             | `organization.update` | 409 while users or employees belong to it.                          |
+
+## HR
+
+Yearly limits per employee: ANNUAL 20, SICK 12 and CASUAL 10 days; UNPAID has none. Every calendar day counts, weekends included.
+
+| Route                                       | Permission   | Notes                                                                                                                                                                                 |
+| ------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /hr/metadata`                          | `hr.read`    | Active branches, departments and designations, for forms.                                                                                                                             |
+| `GET /hr/designations`                      | `hr.read`    | All designations.                                                                                                                                                                     |
+| `POST /hr/designations`                     | `hr.create`  | Body: `title`, `code`, optional `description`.                                                                                                                                        |
+| `PATCH /hr/designations/:id`                | `hr.update`  | Body: `title`, `description`, `isActive`.                                                                                                                                             |
+| `DELETE /hr/designations/:id`               | `hr.delete`  | Deletes it; employees who had it keep their record without one.                                                                                                                       |
+| `GET /hr/employees`                         | `hr.read`    | All employees.                                                                                                                                                                        |
+| `GET /hr/employees/:id`                     | `hr.read`    | One employee with documents and the latest 15 attendance and leave records.                                                                                                           |
+| `POST /hr/employees`                        | `hr.create`  | Body: `employeeCode`, `firstName`, `lastName`, `email`, optional `userId`, `branchId`, `departmentId`, `designationId`, `joiningDate`, `employmentType`, `status` and contact fields. |
+| `PATCH /hr/employees/:id`                   | `hr.update`  | The same fields except `employeeCode`, `userId` and `joiningDate`.                                                                                                                    |
+| `DELETE /hr/employees/:id`                  | `hr.delete`  | Permanently deletes the employee with their attendance, leave and documents.                                                                                                          |
+| `GET /hr/attendance`                        | `hr.read`    | Latest 100 records.                                                                                                                                                                   |
+| `POST /hr/attendance`                       | `hr.create`  | Body: `employeeId`, `date`, optional `checkIn`, `checkOut`, `status`, `notes`. A second call for the same day updates the record.                                                     |
+| `GET /hr/leaves`                            | `hr.read`    | All leave requests.                                                                                                                                                                   |
+| `POST /hr/leaves`                           | `hr.create`  | Body: `employeeId`, `leaveType`, `startDate`, `endDate`, `reason`. Checks overlap and yearly limit.                                                                                   |
+| `PATCH /hr/leaves/:id/approve`              | `hr.approve` | Body: optional `reviewNotes`. Not for one's own request.                                                                                                                              |
+| `PATCH /hr/leaves/:id/reject`               | `hr.approve` | Body: optional `reviewNotes`. Not for one's own request.                                                                                                                              |
+| `GET /hr/employees/:id/documents`           | `hr.read`    | Documents of the employee.                                                                                                                                                            |
+| `POST /hr/employees/:id/documents`          | `hr.create`  | Body: `title`, `documentType`, optional `fileId` (from `/files/upload`), `url`, `notes`.                                                                                              |
+| `DELETE /hr/employees/:id/documents/:docId` | `hr.delete`  | Removes the document and withdraws its file.                                                                                                                                          |
+
+## CRM
+
+| Route                           | Permission   | Notes                                                                                                    |
+| ------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------- |
+| `GET /crm/leads`                | `crm.read`   | All leads.                                                                                               |
+| `POST /crm/leads`               | `crm.create` | Body: `name`, optional `email`, `phone`, `company`, `source`, `status`, `notes`. Assigned to the caller. |
+| `PATCH /crm/leads/:id`          | `crm.update` | The same fields.                                                                                         |
+| `DELETE /crm/leads/:id`         | `crm.delete` | Deletes the lead.                                                                                        |
+| `POST /crm/leads/:id/convert`   | `crm.update` | Creates a customer and a primary contact, once per lead.                                                 |
+| `GET /crm/customers`            | `crm.read`   | All customers.                                                                                           |
+| `POST /crm/customers`           | `crm.create` | Body: `name`, optional `email`, `phone`, `industry`, `address`.                                          |
+| `PATCH /crm/customers/:id`      | `crm.update` | The same fields and `isActive`.                                                                          |
+| `DELETE /crm/customers/:id`     | `crm.delete` | Deletes the customer. The database refuses while sales documents refer to it.                            |
+| `GET /crm/contacts`             | `crm.read`   | All contacts.                                                                                            |
+| `POST /crm/contacts`            | `crm.create` | Body: `customerId`, `firstName`, `lastName`, optional `email`, `phone`, `title`, `isPrimary`.            |
+| `PATCH /crm/contacts/:id`       | `crm.update` | The same fields except `customerId`.                                                                     |
+| `DELETE /crm/contacts/:id`      | `crm.delete` | Deletes the contact.                                                                                     |
+| `GET /crm/opportunities`        | `crm.read`   | All opportunities.                                                                                       |
+| `POST /crm/opportunities`       | `crm.create` | Body: `customerId`, `title`, `value`, optional `stage`, `expectedCloseDate`, `notes`.                    |
+| `PATCH /crm/opportunities/:id`  | `crm.update` | The same fields except `customerId`.                                                                     |
+| `DELETE /crm/opportunities/:id` | `crm.delete` | Deletes the opportunity.                                                                                 |
+| `GET /crm/interactions`         | `crm.read`   | Latest 100 interactions.                                                                                 |
+| `POST /crm/interactions`        | `crm.create` | Body: `summary`, `customerId` or `leadId`, optional `type`, `occurredAt`.                                |
+| `GET /crm/follow-ups`           | `crm.read`   | All follow-ups.                                                                                          |
+| `POST /crm/follow-ups`          | `crm.create` | Body: `title`, `dueDate`, optional `customerId`, `leadId`, `opportunityId`.                              |
+| `PATCH /crm/follow-ups/:id`     | `crm.update` | Body: `title`, `dueDate`, `isCompleted`.                                                                 |
+| `DELETE /crm/follow-ups/:id`    | `crm.delete` | Deletes the follow-up.                                                                                   |
+
+## Inventory
+
+Quantities are whole numbers.
+
+| Route                                    | Permission           | Notes                                                                                                                               |
+| ---------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /inventory/categories`              | `inventory.read`     | All categories.                                                                                                                     |
+| `POST /inventory/categories`             | `inventory.create`   | Body: `name`, `code`, optional `description`, `parentId`.                                                                           |
+| `PATCH /inventory/categories/:id`        | `inventory.update`   | The same fields and `isActive`.                                                                                                     |
+| `DELETE /inventory/categories/:id`       | `inventory.delete`   | Deactivates it instead when products use it.                                                                                        |
+| `GET /inventory/products`                | `inventory.read`     | Query: `search` (name, SKU, barcode), `categoryId`, `activeOnly=true`.                                                              |
+| `GET /inventory/products/:id`            | `inventory.read`     | One product with its stock per warehouse.                                                                                           |
+| `POST /inventory/products`               | `inventory.create`   | Body: `sku`, `name`, optional `categoryId`, `barcode`, `description`, `unitOfMeasure`, `costPrice`, `sellingPrice`, `reorderLevel`. |
+| `PATCH /inventory/products/:id`          | `inventory.update`   | The same fields and `isActive`.                                                                                                     |
+| `DELETE /inventory/products/:id`         | `inventory.delete`   | Deactivates it instead when it has stock movements.                                                                                 |
+| `GET /inventory/warehouses`              | `inventory.read`     | All warehouses.                                                                                                                     |
+| `POST /inventory/warehouses`             | `inventory.create`   | Body: `name`, `code`, optional `branchId`, `address`, `city`, `isDefault`.                                                          |
+| `PATCH /inventory/warehouses/:id`        | `inventory.update`   | The same fields and `isActive`.                                                                                                     |
+| `DELETE /inventory/warehouses/:id`       | `inventory.delete`   | Refused with stock on hand; deactivates it instead when it has movements.                                                           |
+| `GET /inventory/suppliers`               | `inventory.read`     | All suppliers.                                                                                                                      |
+| `POST /inventory/suppliers`              | `inventory.create`   | Body: `code`, `name`, optional `contactName`, `email`, `phone`, `address`, `paymentTerms`.                                          |
+| `PATCH /inventory/suppliers/:id`         | `inventory.update`   | The same fields and `isActive`.                                                                                                     |
+| `DELETE /inventory/suppliers/:id`        | `inventory.delete`   | Always deactivates.                                                                                                                 |
+| `GET /inventory/stock`                   | `inventory.read`     | Query: `warehouseId`, `productId`, `lowStockOnly=true`.                                                                             |
+| `GET /inventory/alerts/low-stock`        | `inventory.read`     | Stock at or below its reorder level.                                                                                                |
+| `GET /inventory/movements`               | `inventory.read`     | Latest 150 movements. Query: `warehouseId`, `productId`, `type`.                                                                    |
+| `GET /inventory/adjustments`             | `inventory.read`     | Latest 100 adjustments.                                                                                                             |
+| `POST /inventory/adjustments`            | `inventory.adjust`   | Body: `warehouseId`, `productId`, `quantityDelta`, `reason`, optional `notes`.                                                      |
+| `GET /inventory/transfers`               | `inventory.read`     | All transfers.                                                                                                                      |
+| `POST /inventory/transfers`              | `inventory.transfer` | Body: `fromWarehouseId`, `toWarehouseId`, `items` of `productId` and `quantity`, optional `notes`.                                  |
+| `POST /inventory/transfers/:id/complete` | `inventory.transfer` | Moves the stock. Stock does not change before this.                                                                                 |
+| `POST /inventory/transfers/:id/cancel`   | `inventory.transfer` | Cancels a transfer that is not completed.                                                                                           |
+
+## Sales
+
+Prices default to the product's selling price. Without `taxAmount`, tax comes from the organization's default rate. An invoice for an order takes the order's amounts.
+
+| Route                                | Permission      | Notes                                                                                                                                                      |
+| ------------------------------------ | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /sales/quotations`              | `sales.read`    | All quotations.                                                                                                                                            |
+| `POST /sales/quotations`             | `sales.create`  | Body: `customerId`, `items` of `productId`, `quantity`, optional `unitPrice`, `description`; optional `opportunityId`, `validUntil`, `taxAmount`, `notes`. |
+| `PATCH /sales/quotations/:id`        | `sales.update`  | Body: `status`, `validUntil`, `taxAmount`, `notes`. Only notes once it has an order. Items cannot be changed.                                              |
+| `POST /sales/quotations/:id/convert` | `sales.create`  | Body: `warehouseId`, optional `expectedDeliveryDate`, `notes`. Creates a draft order, one at a time per quotation.                                         |
+| `GET /sales/orders`                  | `sales.read`    | All sales orders.                                                                                                                                          |
+| `POST /sales/orders`                 | `sales.create`  | Body: `customerId`, `warehouseId`, `items`, optional `quotationId`, `expectedDeliveryDate`, `taxAmount`, `notes`.                                          |
+| `POST /sales/orders/:id/confirm`     | `sales.confirm` | `DRAFT` to `CONFIRMED`; reserves the stock.                                                                                                                |
+| `POST /sales/orders/:id/fulfill`     | `sales.confirm` | `CONFIRMED` to `FULFILLED`; takes the stock out.                                                                                                           |
+| `POST /sales/orders/:id/cancel`      | `sales.update`  | Releases reserved stock. Refused when fulfilled or invoiced.                                                                                               |
+| `GET /sales/invoices`                | `sales.read`    | All invoices with their payments.                                                                                                                          |
+| `POST /sales/invoices`               | `sales.invoice` | Body: `salesOrderId`, or `customerId` with `subtotal`; optional `taxAmount`, `dueDate`, `status` (`DRAFT`, `ISSUED`), `notes`.                             |
+| `POST /sales/invoices/:id/void`      | `sales.invoice` | Refused once a payment is recorded.                                                                                                                        |
+| `POST /sales/invoices/:id/payments`  | `sales.invoice` | Body: `amount`, optional `method`, `reference`, `notes`. Refused above the balance.                                                                        |
+| `GET /sales/payments`                | `sales.read`    | All customer payments.                                                                                                                                     |
+
+## Purchasing
+
+Costs default to the product's cost price. Without `taxAmount`, tax is 0; the default rate is for sales only.
+
+| Route                                    | Permission           | Notes                                                                                                                                                                                             |
+| ---------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /purchasing/requests`               | `purchasing.read`    | All purchase requests.                                                                                                                                                                            |
+| `POST /purchasing/requests`              | `purchasing.create`  | Body: `items` of `productId`, `quantity`, optional `estimatedUnitCost`, `notes`; optional `neededByDate`, `notes`.                                                                                |
+| `POST /purchasing/requests/:id/submit`   | `purchasing.update`  | `DRAFT` to `SUBMITTED`.                                                                                                                                                                           |
+| `POST /purchasing/requests/:id/approve`  | `purchasing.approve` | Not by the person who made the request.                                                                                                                                                           |
+| `POST /purchasing/requests/:id/reject`   | `purchasing.approve` | Body: optional `rejectionReason`. Not by the person who made the request.                                                                                                                         |
+| `GET /purchasing/orders`                 | `purchasing.read`    | All purchase orders.                                                                                                                                                                              |
+| `POST /purchasing/orders`                | `purchasing.create`  | Body: `supplierId`, `warehouseId`, `items` of `productId`, `quantityOrdered`, optional `unitCost`; optional `purchaseRequestId` (must be approved), `expectedDeliveryDate`, `taxAmount`, `notes`. |
+| `POST /purchasing/orders/:id/send`       | `purchasing.update`  | `DRAFT` to `SENT`. Only changes the status; nothing is sent to the supplier.                                                                                                                      |
+| `POST /purchasing/orders/:id/cancel`     | `purchasing.update`  | Only before goods are received.                                                                                                                                                                   |
+| `GET /purchasing/receipts`               | `purchasing.read`    | All goods receipts.                                                                                                                                                                               |
+| `POST /purchasing/receipts`              | `purchasing.receive` | Body: `purchaseOrderId`, `items` of `purchaseOrderItemId`, `quantityReceived`; optional `notes`. Adds stock; refused above the ordered quantity.                                                  |
+| `GET /purchasing/invoices`               | `purchasing.read`    | All supplier invoices with their payments.                                                                                                                                                        |
+| `POST /purchasing/invoices`              | `purchasing.create`  | Body: `purchaseOrderId`, or `supplierId` with `subtotal`; optional `invoiceNumber`, `taxAmount`, `dueDate`, `notes`. Refused above the unbilled part of the order.                                |
+| `POST /purchasing/invoices/:id/payments` | `purchasing.create`  | Body: `amount`, optional `method`, `reference`, `notes`. Refused above the balance.                                                                                                               |
+| `GET /purchasing/payments`               | `purchasing.read`    | All supplier payments.                                                                                                                                                                            |
+
+## Files
+
+Allowed types: PDF, PNG, JPEG, WebP, plain text, DOCX and XLSX, judged by the type the client declares. Files of employee documents also need `hr.read`; without it they are answered as if they did not exist.
+
+| Route                     | Permission     | Notes                                                                |
+| ------------------------- | -------------- | -------------------------------------------------------------------- |
+| `GET /files`              | `files.read`   | Latest 100 files the caller may see.                                 |
+| `POST /files/upload`      | `files.create` | `multipart/form-data` with field `file`, at most 10 MB.              |
+| `GET /files/:id/download` | `files.read`   | The file content.                                                    |
+| `DELETE /files/:id`       | `files.delete` | Deletes the file, or withdraws it when an employee document uses it. |
+
+## Notifications and dashboard
+
+| Route                           | Permission | Notes                                                                                                                      |
+| ------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `GET /notifications`            | signed in  | The caller's latest 20 notifications and the unread count.                                                                 |
+| `PATCH /notifications/:id/read` | signed in  | Marks one as read.                                                                                                         |
+| `GET /dashboard/overview`       | signed in  | Counts of users, branches, departments and roles, and unread notifications. Recent activity only with `organization.read`. |
+
+## Health
+
+Used by the containers and the [monitoring script](../deployment.md#monitoring).
+
+| Route                 | Permission | Notes                                                                                        |
+| --------------------- | ---------- | -------------------------------------------------------------------------------------------- |
+| `GET /health`         | public     | Database and Redis state. `status` is `ok` or `degraded`; the HTTP status is 200 either way. |
+| `GET /health/details` | public     | Adds uptime, memory and job counts of the `system`, `notifications` and `audit` queues.      |
+
+`GET /api/v1` also exists. It answers `Hello World!` and is left over from the project template.
