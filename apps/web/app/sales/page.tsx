@@ -16,6 +16,7 @@ import {
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
+import { fetchOwnPermissions } from "@/lib/permissions";
 
 interface Customer {
   id: string;
@@ -41,17 +42,26 @@ interface Quotation {
   status: string;
   totalAmount: string | number;
   customer: { id: string; name: string };
-  items: { id: string; quantity: number; product: { sku: string; name: string } }[];
+  items: {
+    id: string;
+    quantity: number;
+    product: { sku: string; name: string };
+  }[];
 }
 
 interface SalesOrder {
   id: string;
   orderNumber: string;
+  quotationId?: string | null;
   status: string;
   totalAmount: string | number;
   customer: { id: string; name: string };
   warehouse: { id: string; code: string; name: string };
-  items: { id: string; quantity: number; product: { sku: string; name: string } }[];
+  items: {
+    id: string;
+    quantity: number;
+    product: { sku: string; name: string };
+  }[];
   invoices?: { id: string; invoiceNumber: string; status: string }[];
 }
 
@@ -67,12 +77,17 @@ interface SalesInvoice {
 
 type TabKey = "quotations" | "orders" | "invoices";
 
+function isInvoiced(order: SalesOrder): boolean {
+  return order.invoices?.some(({ status }) => status !== "VOID") ?? false;
+}
+
 export default function SalesPage() {
   const [session, setSession] = useState<ShellSession>({});
   const [tab, setTab] = useState<TabKey>("orders");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -99,23 +114,40 @@ export default function SalesPage() {
   );
 
   const fetchAll = useCallback(async () => {
+    // Customers, products and warehouses only fill the forms for new
+    // documents. Some roles, such as accountants, may not read them.
+    const granted = await fetchOwnPermissions();
+    const canReadStock = granted.includes("inventory.read");
+
     const [shell, custList, prodList, whList, qtList, soList, invList] =
       await Promise.all([
         loadShellSession(),
-        erpFetch<Customer[]>("crm/customers"),
-        erpFetch<Product[]>("inventory/products"),
-        erpFetch<Warehouse[]>("inventory/warehouses"),
+        granted.includes("crm.read")
+          ? erpFetch<Customer[]>("crm/customers")
+          : [],
+        canReadStock ? erpFetch<Product[]>("inventory/products") : [],
+        canReadStock ? erpFetch<Warehouse[]>("inventory/warehouses") : [],
         erpFetch<Quotation[]>("sales/quotations"),
         erpFetch<SalesOrder[]>("sales/orders"),
         erpFetch<SalesInvoice[]>("sales/invoices"),
       ]);
 
-    return { shell, custList, prodList, whList, qtList, soList, invList };
+    return {
+      granted,
+      shell,
+      custList,
+      prodList,
+      whList,
+      qtList,
+      soList,
+      invList,
+    };
   }, []);
 
   const loadAll = useCallback(async () => {
     try {
       const data = await fetchAll();
+      setPermissions(data.granted);
       setSession(data.shell);
       setCustomers(data.custList);
       setProducts(data.prodList);
@@ -139,6 +171,7 @@ export default function SalesPage() {
     fetchAll()
       .then((data) => {
         if (!active) return;
+        setPermissions(data.granted);
         setSession(data.shell);
         setCustomers(data.custList);
         setProducts(data.prodList);
@@ -259,6 +292,23 @@ export default function SalesPage() {
     }
   }
 
+  async function handleVoidInvoice(invoice: SalesInvoice) {
+    if (
+      !window.confirm(
+        `Void invoice ${invoice.invoiceNumber}? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await erpFetch(`sales/invoices/${invoice.id}/void`, { method: "POST" });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to void invoice");
+    }
+  }
+
   async function handleRecordPayment(invoiceId: string) {
     const amount = Number(paymentDrafts[invoiceId] || 0);
     if (amount <= 0) return;
@@ -274,6 +324,16 @@ export default function SalesPage() {
       setError(err instanceof Error ? err.message : "Failed to record payment");
     }
   }
+
+  const can = (permission: string) => permissions.includes(permission);
+  const orderedQuotationIds = new Set(
+    orders
+      .filter((order) => order.status !== "CANCELLED")
+      .map((order) => order.quotationId),
+  );
+  const canCreate =
+    can("sales.create") && can("crm.read") && can("inventory.read");
+  const canConvert = can("sales.create") && can("inventory.read");
 
   return (
     <AppShell
@@ -337,17 +397,19 @@ export default function SalesPage() {
                     <h2 className="text-base font-semibold">
                       Quotations ({quotations.length})
                     </h2>
-                    <select
-                      value={convertWarehouseId}
-                      onChange={(e) => setConvertWarehouseId(e.target.value)}
-                      className="rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-2.5 py-1 text-xs"
-                    >
-                      {warehouses.map((w) => (
-                        <option key={w.id} value={w.id}>
-                          Convert Warehouse: {w.name}
-                        </option>
-                      ))}
-                    </select>
+                    {canConvert && (
+                      <select
+                        value={convertWarehouseId}
+                        onChange={(e) => setConvertWarehouseId(e.target.value)}
+                        className="rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-2.5 py-1 text-xs"
+                      >
+                        {warehouses.map((w) => (
+                          <option key={w.id} value={w.id}>
+                            Convert Warehouse: {w.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                   {quotations.map((qt) => (
                     <div
@@ -369,83 +431,94 @@ export default function SalesPage() {
                         <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium">
                           {qt.status}
                         </span>
-                        {qt.status !== "REJECTED" && qt.status !== "EXPIRED" && (
-                          <button
-                            type="button"
-                            onClick={() => void handleConvertQuotation(qt.id)}
-                            className="rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background"
-                          >
-                            Convert to Order
-                          </button>
-                        )}
+                        {canConvert &&
+                          qt.status !== "REJECTED" &&
+                          qt.status !== "EXPIRED" &&
+                          !orderedQuotationIds.has(qt.id) && (
+                            <button
+                              type="button"
+                              onClick={() => void handleConvertQuotation(qt.id)}
+                              className="rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background"
+                            >
+                              Convert to Order
+                            </button>
+                          )}
                       </div>
                     </div>
                   ))}
                 </div>
 
-                <form
-                  onSubmit={handleCreateQuotation}
-                  className="panel p-5 space-y-3"
-                >
-                  <h2 className="flex items-center gap-2 text-base font-semibold">
-                    <Plus size={16} /> New Quotation
-                  </h2>
-                  <select
-                    required
-                    value={quoteForm.customerId}
-                    onChange={(e) =>
-                      setQuoteForm({ ...quoteForm, customerId: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                {canCreate && (
+                  <form
+                    onSubmit={handleCreateQuotation}
+                    className="panel p-5 space-y-3"
                   >
-                    <option value="">Select CRM customer</option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    required
-                    value={quoteForm.productId}
-                    onChange={(e) =>
-                      setQuoteForm({ ...quoteForm, productId: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  >
-                    <option value="">Select product</option>
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} (₹{Number(p.sellingPrice)})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    placeholder="Quantity"
-                    value={quoteForm.quantity}
-                    onChange={(e) =>
-                      setQuoteForm({ ...quoteForm, quantity: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  />
-                  <input
-                    placeholder="Notes"
-                    value={quoteForm.notes}
-                    onChange={(e) =>
-                      setQuoteForm({ ...quoteForm, notes: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
-                  >
-                    Create Quotation
-                  </button>
-                </form>
+                    <h2 className="flex items-center gap-2 text-base font-semibold">
+                      <Plus size={16} /> New Quotation
+                    </h2>
+                    <select
+                      required
+                      value={quoteForm.customerId}
+                      onChange={(e) =>
+                        setQuoteForm({
+                          ...quoteForm,
+                          customerId: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    >
+                      <option value="">Select CRM customer</option>
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      required
+                      value={quoteForm.productId}
+                      onChange={(e) =>
+                        setQuoteForm({
+                          ...quoteForm,
+                          productId: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    >
+                      <option value="">Select product</option>
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (₹{Number(p.sellingPrice)})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      placeholder="Quantity"
+                      value={quoteForm.quantity}
+                      onChange={(e) =>
+                        setQuoteForm({ ...quoteForm, quantity: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <input
+                      placeholder="Notes"
+                      value={quoteForm.notes}
+                      onChange={(e) =>
+                        setQuoteForm({ ...quoteForm, notes: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
+                    >
+                      Create Quotation
+                    </button>
+                  </form>
+                )}
               </div>
             )}
 
@@ -476,7 +549,7 @@ export default function SalesPage() {
                         <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium">
                           {order.status}
                         </span>
-                        {order.status === "DRAFT" && (
+                        {can("sales.confirm") && order.status === "DRAFT" && (
                           <button
                             type="button"
                             onClick={() =>
@@ -487,31 +560,35 @@ export default function SalesPage() {
                             Confirm &amp; Reserve
                           </button>
                         )}
-                        {order.status === "CONFIRMED" && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleOrderAction(order.id, "fulfill")
-                            }
-                            className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white"
-                          >
-                            Fulfill &amp; Dispatch
-                          </button>
-                        )}
-                        {(order.status === "DRAFT" ||
-                          order.status === "CONFIRMED") && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleOrderAction(order.id, "cancel")
-                            }
-                            className="rounded-md border border-rose-500/30 px-2.5 py-1 text-xs text-rose-600 dark:text-rose-400"
-                          >
-                            Cancel
-                          </button>
-                        )}
-                        {order.status === "FULFILLED" &&
-                          (order.invoices?.length ?? 0) === 0 && (
+                        {can("sales.confirm") &&
+                          order.status === "CONFIRMED" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleOrderAction(order.id, "fulfill")
+                              }
+                              className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white"
+                            >
+                              Fulfill &amp; Dispatch
+                            </button>
+                          )}
+                        {can("sales.update") &&
+                          !isInvoiced(order) &&
+                          (order.status === "DRAFT" ||
+                            order.status === "CONFIRMED") && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleOrderAction(order.id, "cancel")
+                              }
+                              className="rounded-md border border-rose-500/30 px-2.5 py-1 text-xs text-rose-600 dark:text-rose-400"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        {can("sales.invoice") &&
+                          order.status === "FULFILLED" &&
+                          !isInvoiced(order) && (
                             <button
                               type="button"
                               onClick={() => void handleCreateInvoice(order.id)}
@@ -525,84 +602,95 @@ export default function SalesPage() {
                   ))}
                 </div>
 
-                <form
-                  onSubmit={handleCreateOrder}
-                  className="panel p-5 space-y-3"
-                >
-                  <h2 className="flex items-center gap-2 text-base font-semibold">
-                    <Plus size={16} /> New Sales Order
-                  </h2>
-                  <select
-                    required
-                    value={orderForm.customerId}
-                    onChange={(e) =>
-                      setOrderForm({ ...orderForm, customerId: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                {canCreate && (
+                  <form
+                    onSubmit={handleCreateOrder}
+                    className="panel p-5 space-y-3"
                   >
-                    <option value="">Select CRM customer</option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    required
-                    value={orderForm.warehouseId}
-                    onChange={(e) =>
-                      setOrderForm({ ...orderForm, warehouseId: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  >
-                    <option value="">Select warehouse</option>
-                    {warehouses.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name} ({w.code})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    required
-                    value={orderForm.productId}
-                    onChange={(e) =>
-                      setOrderForm({ ...orderForm, productId: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  >
-                    <option value="">Select product</option>
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} (₹{Number(p.sellingPrice)})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    placeholder="Quantity"
-                    value={orderForm.quantity}
-                    onChange={(e) =>
-                      setOrderForm({ ...orderForm, quantity: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  />
-                  <input
-                    placeholder="Order notes"
-                    value={orderForm.notes}
-                    onChange={(e) =>
-                      setOrderForm({ ...orderForm, notes: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
-                  >
-                    Create Draft Order
-                  </button>
-                </form>
+                    <h2 className="flex items-center gap-2 text-base font-semibold">
+                      <Plus size={16} /> New Sales Order
+                    </h2>
+                    <select
+                      required
+                      value={orderForm.customerId}
+                      onChange={(e) =>
+                        setOrderForm({
+                          ...orderForm,
+                          customerId: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    >
+                      <option value="">Select CRM customer</option>
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      required
+                      value={orderForm.warehouseId}
+                      onChange={(e) =>
+                        setOrderForm({
+                          ...orderForm,
+                          warehouseId: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    >
+                      <option value="">Select warehouse</option>
+                      {warehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} ({w.code})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      required
+                      value={orderForm.productId}
+                      onChange={(e) =>
+                        setOrderForm({
+                          ...orderForm,
+                          productId: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    >
+                      <option value="">Select product</option>
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (₹{Number(p.sellingPrice)})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      placeholder="Quantity"
+                      value={orderForm.quantity}
+                      onChange={(e) =>
+                        setOrderForm({ ...orderForm, quantity: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <input
+                      placeholder="Order notes"
+                      value={orderForm.notes}
+                      onChange={(e) =>
+                        setOrderForm({ ...orderForm, notes: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
+                    >
+                      Create Draft Order
+                    </button>
+                  </form>
+                )}
               </div>
             )}
 
@@ -634,31 +722,43 @@ export default function SalesPage() {
                         <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium">
                           {inv.status}
                         </span>
-                        {inv.status !== "PAID" && inv.status !== "VOID" ? (
-                          <>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0.01"
-                              placeholder={String(balance)}
-                              value={paymentDrafts[inv.id] ?? ""}
-                              onChange={(e) =>
-                                setPaymentDrafts({
-                                  ...paymentDrafts,
-                                  [inv.id]: e.target.value,
-                                })
-                              }
-                              className="w-28 rounded-md border border-black/15 dark:border-white/15 bg-transparent px-2 py-1 text-xs"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void handleRecordPayment(inv.id)}
-                              className="rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background"
-                            >
-                              Record Payment
-                            </button>
-                          </>
-                        ) : (
+                        {can("sales.invoice") &&
+                          inv.status !== "PAID" &&
+                          inv.status !== "VOID" && (
+                            <>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                placeholder={String(balance)}
+                                value={paymentDrafts[inv.id] ?? ""}
+                                onChange={(e) =>
+                                  setPaymentDrafts({
+                                    ...paymentDrafts,
+                                    [inv.id]: e.target.value,
+                                  })
+                                }
+                                className="w-28 rounded-md border border-black/15 dark:border-white/15 bg-transparent px-2 py-1 text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleRecordPayment(inv.id)}
+                                className="rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background"
+                              >
+                                Record Payment
+                              </button>
+                              {Number(inv.paidAmount) === 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleVoidInvoice(inv)}
+                                  className="rounded-md border border-rose-500/30 px-2.5 py-1 text-xs text-rose-600 dark:text-rose-400"
+                                >
+                                  Void
+                                </button>
+                              )}
+                            </>
+                          )}
+                        {inv.status === "PAID" && (
                           <CheckCircle2
                             size={16}
                             className="text-emerald-500"

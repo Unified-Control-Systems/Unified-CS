@@ -165,6 +165,9 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
 
   it('renders Sales page and triggers order confirmation', async () => {
     mockErpFetch.mockImplementation(async (path: string) => {
+      if (path === 'authorization/me/permissions') {
+        return { permissions: ['sales.read', 'sales.confirm'] };
+      }
       if (path === 'sales/orders') {
         return [
           {
@@ -208,6 +211,9 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
 
   it('renders Purchasing page and triggers Goods Receipt for SENT PO', async () => {
     mockErpFetch.mockImplementation(async (path: string) => {
+      if (path === 'authorization/me/permissions') {
+        return { permissions: ['purchasing.read', 'purchasing.receive'] };
+      }
       if (path === 'purchasing/orders') {
         return [
           {
@@ -254,6 +260,106 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
           items: [{ purchaseOrderItemId: 'poi-1', quantityReceived: 10 }],
         }),
       });
+    });
+  });
+
+  describe('as an accountant, who cannot read customers or stock', () => {
+    const mockAccountant = (data: Record<string, unknown[]>) =>
+      mockErpFetch.mockImplementation(async (path: string) => {
+        if (path === 'authorization/me/permissions') {
+          return {
+            permissions: [
+              'sales.read',
+              'sales.invoice',
+              'purchasing.read',
+              'purchasing.approve',
+              'purchasing.create',
+            ],
+          };
+        }
+        if (path.startsWith('crm/') || path.startsWith('inventory/')) {
+          throw new Error('Forbidden');
+        }
+        return data[path] ?? [];
+      });
+
+    it('opens Sales, invoices orders and voids an unpaid invoice', async () => {
+      mockAccountant({
+        'sales/orders': [
+          {
+            id: 'so-1',
+            orderNumber: 'SO-1',
+            status: 'FULFILLED',
+            totalAmount: 100,
+            customer: { id: 'c-1', name: 'Apex' },
+            warehouse: { id: 'w-1', code: 'HQ', name: 'HQ' },
+            items: [],
+            // Voided earlier, so the order can be invoiced again.
+            invoices: [{ id: 'i-0', invoiceNumber: 'INV-0', status: 'VOID' }],
+          },
+        ],
+        'sales/invoices': [
+          {
+            id: 'i-1',
+            invoiceNumber: 'INV-1',
+            status: 'ISSUED',
+            totalAmount: 100,
+            paidAmount: 0,
+            customer: { id: 'c-1', name: 'Apex' },
+          },
+        ],
+      });
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const user = userEvent.setup();
+      render(<SalesPage />);
+
+      expect(await screen.findByText(/SO-1 · Apex/)).toBeInTheDocument();
+      expect(screen.queryByText('Forbidden')).not.toBeInTheDocument();
+      expect(screen.queryByText('New Sales Order')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Generate Invoice' }),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /Invoices/ }));
+      await user.click(screen.getByRole('button', { name: 'Void' }));
+      expect(confirm).toHaveBeenCalled();
+      expect(mockErpFetch).toHaveBeenCalledWith('sales/invoices/i-1/void', {
+        method: 'POST',
+      });
+      confirm.mockRestore();
+    });
+
+    it('opens Purchasing and can review only requests of others', async () => {
+      mockLoadShellSession.mockResolvedValue({
+        currentUser: { id: 'me', firstName: 'A', lastName: 'B', email: 'a@b.c' },
+      });
+      const requestFrom = (id: string, requestedBy: string) => ({
+        id,
+        requestNumber: id,
+        status: 'SUBMITTED',
+        requestedBy: { id: requestedBy },
+        items: [],
+      });
+      mockAccountant({
+        'purchasing/requests': [
+          requestFrom('PR-MINE', 'me'),
+          requestFrom('PR-OTHER', 'colleague'),
+        ],
+      });
+      const user = userEvent.setup();
+      render(<PurchasingPage />);
+
+      await user.click(
+        await screen.findByRole('button', { name: /Purchase Requests/ }),
+      );
+      expect(await screen.findByText('PR-MINE')).toBeInTheDocument();
+      expect(screen.queryByText('Forbidden')).not.toBeInTheDocument();
+      const approve = screen.getByRole('button', { name: /Approve/ });
+      await user.click(approve);
+      expect(mockErpFetch).toHaveBeenCalledWith(
+        'purchasing/requests/PR-OTHER/approve',
+        expect.anything(),
+      );
     });
   });
 });

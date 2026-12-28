@@ -16,7 +16,8 @@ export interface Access {
 // The sidebar and the page ask at the same time, so share one request.
 let pending: Promise<string[]> | null = null;
 
-function fetchOwnPermissions(): Promise<string[]> {
+/** The signed-in user's own permission keys. Simultaneous calls share a request. */
+export function fetchOwnPermissions(): Promise<string[]> {
   if (!pending) {
     const request = erpFetch<{ permissions: string[] }>(
       "authorization/me/permissions",

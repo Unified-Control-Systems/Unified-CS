@@ -6,6 +6,7 @@ import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
 export interface DashboardUser {
+  id?: string;
   firstName: string;
   lastName: string;
   email: string;

@@ -17,6 +17,7 @@ import {
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
+import { fetchOwnPermissions } from "@/lib/permissions";
 
 interface Supplier {
   id: string;
@@ -41,8 +42,13 @@ interface PurchaseRequest {
   id: string;
   requestNumber: string;
   status: string;
+  requestedBy?: { id: string } | null;
   notes?: string | null;
-  items: { id: string; quantity: number; product: { sku: string; name: string } }[];
+  items: {
+    id: string;
+    quantity: number;
+    product: { sku: string; name: string };
+  }[];
 }
 
 interface PurchaseOrder {
@@ -90,6 +96,7 @@ export default function PurchasingPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -116,12 +123,17 @@ export default function PurchasingPage() {
   );
 
   const fetchAll = useCallback(async () => {
+    // Suppliers, warehouses and products only fill the forms for new
+    // documents. Some roles, such as accountants, may not read them.
+    const granted = await fetchOwnPermissions();
+    const canReadStock = granted.includes("inventory.read");
+
     const [shell, supList, whList, prodList, prList, poList, grnList, invList] =
       await Promise.all([
         loadShellSession(),
-        erpFetch<Supplier[]>("inventory/suppliers"),
-        erpFetch<Warehouse[]>("inventory/warehouses"),
-        erpFetch<Product[]>("inventory/products"),
+        canReadStock ? erpFetch<Supplier[]>("inventory/suppliers") : [],
+        canReadStock ? erpFetch<Warehouse[]>("inventory/warehouses") : [],
+        canReadStock ? erpFetch<Product[]>("inventory/products") : [],
         erpFetch<PurchaseRequest[]>("purchasing/requests"),
         erpFetch<PurchaseOrder[]>("purchasing/orders"),
         erpFetch<GoodsReceipt[]>("purchasing/receipts"),
@@ -129,6 +141,7 @@ export default function PurchasingPage() {
       ]);
 
     return {
+      granted,
       shell,
       supList,
       whList,
@@ -143,6 +156,7 @@ export default function PurchasingPage() {
   const loadAll = useCallback(async () => {
     try {
       const data = await fetchAll();
+      setPermissions(data.granted);
       setSession(data.shell);
       setSuppliers(data.supList);
       setWarehouses(data.whList);
@@ -164,6 +178,7 @@ export default function PurchasingPage() {
     fetchAll()
       .then((data) => {
         if (!active) return;
+        setPermissions(data.granted);
         setSession(data.shell);
         setSuppliers(data.supList);
         setWarehouses(data.whList);
@@ -308,7 +323,9 @@ export default function PurchasingPage() {
       await loadAll();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to create supplier invoice",
+        err instanceof Error
+          ? err.message
+          : "Failed to create supplier invoice",
       );
     }
   }
@@ -328,6 +345,9 @@ export default function PurchasingPage() {
       setError(err instanceof Error ? err.message : "Failed to record payment");
     }
   }
+
+  const can = (permission: string) => permissions.includes(permission);
+  const canCreate = can("purchasing.create") && can("inventory.read");
 
   return (
     <AppShell
@@ -408,7 +428,7 @@ export default function PurchasingPage() {
                         <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium">
                           {pr.status}
                         </span>
-                        {pr.status === "DRAFT" && (
+                        {can("purchasing.update") && pr.status === "DRAFT" && (
                           <button
                             type="button"
                             onClick={() =>
@@ -419,81 +439,85 @@ export default function PurchasingPage() {
                             Submit
                           </button>
                         )}
-                        {pr.status === "SUBMITTED" && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleRequestAction(pr.id, "approve")
-                              }
-                              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs text-white"
-                            >
-                              <Check size={12} /> Approve
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleRequestAction(pr.id, "reject")
-                              }
-                              className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 text-xs text-white"
-                            >
-                              <X size={12} /> Reject
-                            </button>
-                          </>
-                        )}
+                        {can("purchasing.approve") &&
+                          pr.status === "SUBMITTED" &&
+                          pr.requestedBy?.id !== session.currentUser?.id && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleRequestAction(pr.id, "approve")
+                                }
+                                className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs text-white"
+                              >
+                                <Check size={12} /> Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleRequestAction(pr.id, "reject")
+                                }
+                                className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 text-xs text-white"
+                              >
+                                <X size={12} /> Reject
+                              </button>
+                            </>
+                          )}
                       </div>
                     </div>
                   ))}
                 </div>
 
-                <form
-                  onSubmit={handleCreateRequest}
-                  className="panel p-5 space-y-3"
-                >
-                  <h2 className="flex items-center gap-2 text-base font-semibold">
-                    <Plus size={16} /> New Purchase Request
-                  </h2>
-                  <select
-                    required
-                    value={prForm.productId}
-                    onChange={(e) =>
-                      setPrForm({ ...prForm, productId: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                {canCreate && (
+                  <form
+                    onSubmit={handleCreateRequest}
+                    className="panel p-5 space-y-3"
                   >
-                    <option value="">Select product</option>
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.sku})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    placeholder="Quantity"
-                    value={prForm.quantity}
-                    onChange={(e) =>
-                      setPrForm({ ...prForm, quantity: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  />
-                  <input
-                    placeholder="Justification / Notes"
-                    value={prForm.notes}
-                    onChange={(e) =>
-                      setPrForm({ ...prForm, notes: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
-                  >
-                    Create Request
-                  </button>
-                </form>
+                    <h2 className="flex items-center gap-2 text-base font-semibold">
+                      <Plus size={16} /> New Purchase Request
+                    </h2>
+                    <select
+                      required
+                      value={prForm.productId}
+                      onChange={(e) =>
+                        setPrForm({ ...prForm, productId: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    >
+                      <option value="">Select product</option>
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.sku})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      placeholder="Quantity"
+                      value={prForm.quantity}
+                      onChange={(e) =>
+                        setPrForm({ ...prForm, quantity: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <input
+                      placeholder="Justification / Notes"
+                      value={prForm.notes}
+                      onChange={(e) =>
+                        setPrForm({ ...prForm, notes: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
+                    >
+                      Create Request
+                    </button>
+                  </form>
+                )}
               </div>
             )}
 
@@ -527,7 +551,7 @@ export default function PurchasingPage() {
                         <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium">
                           {po.status}
                         </span>
-                        {po.status === "DRAFT" && (
+                        {can("purchasing.update") && po.status === "DRAFT" && (
                           <button
                             type="button"
                             onClick={() => void handleSendOrder(po.id)}
@@ -536,121 +560,129 @@ export default function PurchasingPage() {
                             Send PO
                           </button>
                         )}
-                        {(po.status === "SENT" ||
-                          po.status === "PARTIALLY_RECEIVED") && (
-                          <button
-                            type="button"
-                            onClick={() => void handleReceiveFullOrder(po)}
-                            className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white"
-                          >
-                            Receive Goods
-                          </button>
-                        )}
-                        {po.status !== "CANCELLED" && po.status !== "DRAFT" && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleCreateSupplierInvoice(po.id)
-                            }
-                            className="rounded-md border border-black/15 dark:border-white/20 px-2.5 py-1 text-xs"
-                          >
-                            Record Bill
-                          </button>
-                        )}
+                        {can("purchasing.receive") &&
+                          (po.status === "SENT" ||
+                            po.status === "PARTIALLY_RECEIVED") && (
+                            <button
+                              type="button"
+                              onClick={() => void handleReceiveFullOrder(po)}
+                              className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white"
+                            >
+                              Receive Goods
+                            </button>
+                          )}
+                        {can("purchasing.create") &&
+                          po.status !== "CANCELLED" &&
+                          po.status !== "DRAFT" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCreateSupplierInvoice(po.id)
+                              }
+                              className="rounded-md border border-black/15 dark:border-white/20 px-2.5 py-1 text-xs"
+                            >
+                              Record Bill
+                            </button>
+                          )}
                       </div>
                     </div>
                   ))}
                 </div>
 
-                <form
-                  onSubmit={handleCreateOrder}
-                  className="panel p-5 space-y-3"
-                >
-                  <h2 className="flex items-center gap-2 text-base font-semibold">
-                    <Plus size={16} /> New Purchase Order
-                  </h2>
-                  <select
-                    required
-                    value={poForm.supplierId}
-                    onChange={(e) =>
-                      setPoForm({ ...poForm, supplierId: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                {canCreate && (
+                  <form
+                    onSubmit={handleCreateOrder}
+                    className="panel p-5 space-y-3"
                   >
-                    <option value="">Select supplier</option>
-                    {suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.code})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    required
-                    value={poForm.warehouseId}
-                    onChange={(e) =>
-                      setPoForm({ ...poForm, warehouseId: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  >
-                    <option value="">Receiving warehouse</option>
-                    {warehouses.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name} ({w.code})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={poForm.purchaseRequestId}
-                    onChange={(e) =>
-                      setPoForm({
-                        ...poForm,
-                        purchaseRequestId: e.target.value,
-                      })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  >
-                    <option value="">Optional approved PR</option>
-                    {requests
-                      .filter((r) => r.status === "APPROVED")
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.requestNumber}
+                    <h2 className="flex items-center gap-2 text-base font-semibold">
+                      <Plus size={16} /> New Purchase Order
+                    </h2>
+                    <select
+                      required
+                      value={poForm.supplierId}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, supplierId: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    >
+                      <option value="">Select supplier</option>
+                      {suppliers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.code})
                         </option>
                       ))}
-                  </select>
-                  <select
-                    required
-                    value={poForm.productId}
-                    onChange={(e) =>
-                      setPoForm({ ...poForm, productId: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  >
-                    <option value="">Select product</option>
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} (Cost ₹{Number(p.costPrice)})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    placeholder="Quantity ordered"
-                    value={poForm.quantityOrdered}
-                    onChange={(e) =>
-                      setPoForm({ ...poForm, quantityOrdered: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
-                  >
-                    Create Purchase Order
-                  </button>
-                </form>
+                    </select>
+                    <select
+                      required
+                      value={poForm.warehouseId}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, warehouseId: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    >
+                      <option value="">Receiving warehouse</option>
+                      {warehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} ({w.code})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={poForm.purchaseRequestId}
+                      onChange={(e) =>
+                        setPoForm({
+                          ...poForm,
+                          purchaseRequestId: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    >
+                      <option value="">Optional approved PR</option>
+                      {requests
+                        .filter((r) => r.status === "APPROVED")
+                        .map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.requestNumber}
+                          </option>
+                        ))}
+                    </select>
+                    <select
+                      required
+                      value={poForm.productId}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, productId: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    >
+                      <option value="">Select product</option>
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (Cost ₹{Number(p.costPrice)})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      placeholder="Quantity ordered"
+                      value={poForm.quantityOrdered}
+                      onChange={(e) =>
+                        setPoForm({
+                          ...poForm,
+                          quantityOrdered: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
+                    >
+                      Create Purchase Order
+                    </button>
+                  </form>
+                )}
               </div>
             )}
 
@@ -711,31 +743,33 @@ export default function PurchasingPage() {
                         <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium">
                           {inv.status}
                         </span>
-                        {inv.status !== "PAID" && inv.status !== "VOID" && (
-                          <>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0.01"
-                              placeholder={String(balance)}
-                              value={paymentDrafts[inv.id] ?? ""}
-                              onChange={(e) =>
-                                setPaymentDrafts({
-                                  ...paymentDrafts,
-                                  [inv.id]: e.target.value,
-                                })
-                              }
-                              className="w-28 rounded-md border border-black/15 dark:border-white/15 bg-transparent px-2 py-1 text-xs"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void handleRecordPayment(inv.id)}
-                              className="rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background"
-                            >
-                              Pay Bill
-                            </button>
-                          </>
-                        )}
+                        {can("purchasing.create") &&
+                          inv.status !== "PAID" &&
+                          inv.status !== "VOID" && (
+                            <>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                placeholder={String(balance)}
+                                value={paymentDrafts[inv.id] ?? ""}
+                                onChange={(e) =>
+                                  setPaymentDrafts({
+                                    ...paymentDrafts,
+                                    [inv.id]: e.target.value,
+                                  })
+                                }
+                                className="w-28 rounded-md border border-black/15 dark:border-white/15 bg-transparent px-2 py-1 text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleRecordPayment(inv.id)}
+                                className="rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background"
+                              >
+                                Pay Bill
+                              </button>
+                            </>
+                          )}
                       </div>
                     </div>
                   );
