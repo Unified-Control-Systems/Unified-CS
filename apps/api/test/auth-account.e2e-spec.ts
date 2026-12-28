@@ -172,6 +172,17 @@ describe('Account lifecycle & sessions (e2e)', () => {
       );
 
       await post('verify-email', { token }).expect(400);
+
+      // The roles module's last-admin protection relies on exactly this shape.
+      const admins = await ctx.prisma.user.findMany({
+        where: {
+          organization: { slug: dto.organizationSlug },
+          isActive: true,
+          status: 'ACTIVE',
+          roles: { some: { role: { name: 'ADMIN', isSystemRole: true } } },
+        },
+      });
+      expect(admins.map(({ email }) => email)).toEqual([dto.email]);
     });
 
     it('gives a new organization the same roles and grants as the seed', async () => {
@@ -557,16 +568,76 @@ describe('Account lifecycle & sessions (e2e)', () => {
       await me(refreshed.body.accessToken).expect(401);
     });
 
+    it('gives parallel refreshes of one browser the same new token', async () => {
+      const user = await newActiveUser();
+      const { refreshToken } = await user.login();
+
+      const responses = await Promise.all(
+        Array.from({ length: 6 }, () => post('refresh', { refreshToken })),
+      );
+
+      expect(statuses(responses)).toEqual([201, 201, 201, 201, 201, 201]);
+      const newTokens = new Set(responses.map(({ body }) => body.refreshToken));
+      expect(newTokens.size).toBe(1);
+      expect(newTokens).not.toContain(refreshToken);
+      for (const { body } of responses) {
+        await me(body.accessToken).expect(200);
+      }
+
+      // Still one session with one live token, and it goes on working.
+      expect(
+        await ctx.prisma.session.count({
+          where: { userId: user.userId, revokedAt: null },
+        }),
+      ).toBe(1);
+      const [next] = newTokens;
+      await post('refresh', { refreshToken: next }).expect(201);
+    });
+
+    it('detects a thief who took part in a parallel refresh', async () => {
+      const user = await newActiveUser();
+      const { refreshToken } = await user.login();
+      const [thief, owner] = await Promise.all([
+        post('refresh', { refreshToken }).expect(201),
+        post('refresh', { refreshToken }).expect(201),
+      ]);
+
+      // Both now hold the same token, so its second use gives them away.
+      const renewed = await post('refresh', {
+        refreshToken: thief.body.refreshToken,
+      }).expect(201);
+      await ctx.prisma.session.updateMany({
+        where: { userId: user.userId, rotatedAt: { not: null } },
+        data: { rotatedAt: new Date(Date.now() - 60_000) },
+      });
+      await post('refresh', {
+        refreshToken: owner.body.refreshToken,
+      }).expect(401);
+
+      await me(renewed.body.accessToken).expect(401);
+      const audit = await ctx.prisma.auditLog.count({
+        where: { userId: user.userId, action: 'AUTH_REFRESH_TOKEN_REUSED' },
+      });
+      expect(audit).toBe(1);
+    });
+
+    it('does not revive a session that ended moments after a refresh', async () => {
+      const user = await newActiveUser();
+      const { refreshToken } = await user.login();
+      const refreshed = await post('refresh', { refreshToken }).expect(201);
+      await post('logout', {
+        refreshToken: refreshed.body.refreshToken,
+      }).expect(201);
+
+      await post('refresh', { refreshToken }).expect(401);
+    });
+
     it('ends the session when a used refresh token comes back later', async () => {
       const user = await newActiveUser();
       const stolen = await user.login();
       const genuine = await post('refresh', {
         refreshToken: stolen.refreshToken,
       }).expect(201);
-
-      // Moments later it is most likely a parallel request of the same browser.
-      await post('refresh', { refreshToken: stolen.refreshToken }).expect(401);
-      await me(genuine.body.accessToken).expect(200);
 
       await ctx.prisma.session.updateMany({
         where: { userId: user.userId, rotatedAt: { not: null } },

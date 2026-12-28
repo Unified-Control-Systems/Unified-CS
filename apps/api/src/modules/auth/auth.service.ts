@@ -5,7 +5,12 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomUUID,
+} from 'node:crypto';
 
 import { PrismaService } from '../../common/database/prisma.service.js';
 import { AUTH_AUDIT_ACTIONS, AuthAuditService } from './auth-audit.service.js';
@@ -19,8 +24,9 @@ import { lockUser, revokeSessions } from './session-store.js';
 const REFRESH_TOKEN_TTL_DAYS = 7;
 
 /**
- * Parallel requests from one browser can present the same refresh token within
- * moments of each other. Only a later replay is treated as theft.
+ * When an access token expires, parallel requests from one browser present the
+ * same refresh token. For this long after the first one rotated it, the others
+ * get the same successor token. A later replay is treated as theft.
  */
 const REFRESH_REUSE_GRACE_MS = 30_000;
 
@@ -208,7 +214,10 @@ export class AuthService {
     });
 
     if (!session) {
-      await this.revokeIfReused(refreshTokenHash, now, context);
+      const replayed = await this.replayRotation(refreshToken, context);
+      if (replayed) {
+        return replayed;
+      }
       throw new UnauthorizedException(
         'Invalid or expired refresh token',
       );
@@ -228,7 +237,7 @@ export class AuthService {
       );
     }
 
-    const newRefreshToken = this.createRefreshToken();
+    const newRefreshToken = this.deriveSuccessorToken(refreshToken);
     const newRefreshTokenHash =
       this.hashRefreshToken(newRefreshToken);
     const newRefreshTokenExpiresAt = this.getRefreshTokenExpiry();
@@ -240,7 +249,7 @@ export class AuthService {
     );
 
     // Rotate the refresh token atomically.
-    await this.prisma.$transaction(async (tx) => {
+    const rotated = await this.prisma.$transaction(async (tx) => {
       await lockUser(tx, user.id);
 
       const revoked = await tx.session.updateMany({
@@ -255,9 +264,7 @@ export class AuthService {
       });
 
       if (revoked.count !== 1) {
-        throw new UnauthorizedException(
-          'Refresh token has already been used',
-        );
+        return false;
       }
 
       await tx.session.create({
@@ -271,7 +278,19 @@ export class AuthService {
           userAgent: session.userAgent,
         },
       });
+
+      return true;
     });
+
+    if (!rotated) {
+      const replayed = await this.replayRotation(refreshToken, context);
+      if (replayed) {
+        return replayed;
+      }
+      throw new UnauthorizedException(
+        'Refresh token has already been used',
+      );
+    }
 
     return {
       accessToken,
@@ -327,45 +346,103 @@ export class AuthService {
   }
 
   /**
-   * A token that was already exchanged is being presented again, so two
-   * parties hold it. Which one is genuine is unknown: end the session.
+   * Handles a token that was already exchanged. Within the grace period the
+   * caller gets the same successor as the request that rotated it, as long as
+   * that successor is still the session's live token. After it, two parties
+   * must hold the token; which one is genuine is unknown, so the session ends.
+   *
+   * Returns null when the token must be refused.
    */
-  private async revokeIfReused(
-    refreshTokenHash: string,
-    now: Date,
+  private async replayRotation(
+    refreshToken: string,
     context: RequestContext,
   ) {
     const used = await this.prisma.session.findFirst({
       where: {
-        refreshTokenHash,
-        rotatedAt: {
-          lt: new Date(now.getTime() - REFRESH_REUSE_GRACE_MS),
-        },
+        refreshTokenHash: this.hashRefreshToken(refreshToken),
+        rotatedAt: { not: null },
       },
       select: {
         familyId: true,
         userId: true,
-        user: { select: { organizationId: true } },
+        rotatedAt: true,
+        user: {
+          select: {
+            organizationId: true,
+            isActive: true,
+            status: true,
+            organization: { select: { isActive: true } },
+          },
+        },
       },
     });
 
-    if (!used) {
-      return;
+    if (!used?.rotatedAt) {
+      return null;
     }
 
+    const { user, userId, familyId } = used;
+
+    if (Date.now() - used.rotatedAt.getTime() > REFRESH_REUSE_GRACE_MS) {
+      await this.endReusedSession(
+        userId,
+        familyId,
+        user.organizationId,
+        context,
+      );
+      return null;
+    }
+
+    if (
+      !user.isActive ||
+      user.status !== 'ACTIVE' ||
+      !user.organization.isActive
+    ) {
+      return null;
+    }
+
+    const successor = this.deriveSuccessorToken(refreshToken);
+    const live = await this.prisma.session.findFirst({
+      where: {
+        refreshTokenHash: this.hashRefreshToken(successor),
+        familyId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+
+    if (!live) {
+      return null;
+    }
+
+    return {
+      accessToken: await this.createAccessToken(
+        userId,
+        user.organizationId,
+        familyId,
+      ),
+      refreshToken: successor,
+    };
+  }
+
+  private async endReusedSession(
+    userId: string,
+    familyId: string,
+    organizationId: string,
+    context: RequestContext,
+  ) {
     await this.prisma.$transaction(async (tx) => {
-      await lockUser(tx, used.userId);
-      const count = await revokeSessions(tx, used.userId, {
-        familyId: used.familyId,
-      });
+      await lockUser(tx, userId);
+      const count = await revokeSessions(tx, userId, { familyId });
 
       if (count > 0) {
         await this.audit.recordIn(tx, {
           action: AUTH_AUDIT_ACTIONS.REFRESH_TOKEN_REUSED,
-          organizationId: used.user.organizationId,
-          userId: used.userId,
+          organizationId,
+          userId,
           entity: 'Session',
-          entityId: used.familyId,
+          entityId: familyId,
           context,
         });
       }
@@ -388,6 +465,22 @@ export class AuthService {
 
   private createRefreshToken() {
     return randomBytes(64).toString('hex');
+  }
+
+  /**
+   * The token that replaces `refreshToken`. Deriving it with a server key lets
+   * parallel requests agree on one successor without storing it. Without the
+   * key, an old token does not reveal the ones that follow.
+   */
+  private deriveSuccessorToken(refreshToken: string) {
+    const key = process.env.JWT_ACCESS_SECRET;
+    if (!key) {
+      throw new Error('JWT_ACCESS_SECRET is not configured');
+    }
+
+    return createHmac('sha512', key)
+      .update(`refresh-token-successor:${refreshToken}`)
+      .digest('hex');
   }
 
   private hashRefreshToken(refreshToken: string) {

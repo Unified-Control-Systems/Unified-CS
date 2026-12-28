@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthService } from './auth.service.js';
 
@@ -76,8 +76,11 @@ describe('AuthService', () => {
     },
   };
 
+  afterAll(() => vi.unstubAllEnvs());
+
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('JWT_ACCESS_SECRET', 'unit-test-secret-of-at-least-32-characters');
 
     prisma.organization.findUnique.mockResolvedValue(
       activeOrganization,
@@ -408,28 +411,61 @@ describe('AuthService', () => {
       });
     });
 
-    it('should end the session when a rotated token is presented again', async () => {
-      prisma.session.findFirst
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          familyId: 'family-1',
-          userId: 'user-1',
-          user: { organizationId: 'org-1' },
-        });
+    describe('presenting a token that was already rotated', () => {
+      const rotatedSession = (secondsAgo: number) => ({
+        familyId: 'family-1',
+        userId: 'user-1',
+        rotatedAt: new Date(Date.now() - secondsAgo * 1000),
+        user: activeSession.user,
+      });
+      const refresh = () =>
+        authService.refresh({ refreshToken: 'a'.repeat(128) });
 
-      await expect(
-        authService.refresh({ refreshToken: 'a'.repeat(128) }),
-      ).rejects.toThrow('Invalid or expired refresh token');
+      it('should return the same successor within the grace period', async () => {
+        const first = await refresh();
 
-      expect(prisma.session.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { userId: 'user-1', familyId: 'family-1', revokedAt: null },
-        }),
-      );
-      expect(audit.recordIn).toHaveBeenCalledWith(
-        prisma,
-        expect.objectContaining({ action: 'AUTH_REFRESH_TOKEN_REUSED' }),
-      );
+        prisma.session.findFirst
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(rotatedSession(2))
+          .mockResolvedValueOnce({ id: 'session-new' });
+        prisma.session.create.mockClear();
+        const second = await refresh();
+
+        expect(second.refreshToken).toBe(first.refreshToken);
+        expect(prisma.session.create).not.toHaveBeenCalled();
+        expect(audit.recordIn).not.toHaveBeenCalled();
+      });
+
+      it('should refuse when the successor is no longer live', async () => {
+        prisma.session.findFirst
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(rotatedSession(2))
+          .mockResolvedValueOnce(null);
+
+        await expect(refresh()).rejects.toThrow(
+          'Invalid or expired refresh token',
+        );
+      });
+
+      it('should end the session after the grace period', async () => {
+        prisma.session.findFirst
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(rotatedSession(31));
+
+        await expect(refresh()).rejects.toThrow(
+          'Invalid or expired refresh token',
+        );
+
+        expect(prisma.session.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { userId: 'user-1', familyId: 'family-1', revokedAt: null },
+          }),
+        );
+        expect(audit.recordIn).toHaveBeenCalledWith(
+          prisma,
+          expect.objectContaining({ action: 'AUTH_REFRESH_TOKEN_REUSED' }),
+        );
+      });
     });
 
     it('should reject an invalid refresh token', async () => {
