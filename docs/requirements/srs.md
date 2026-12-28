@@ -42,48 +42,48 @@ flowchart LR
 something listed under [Known gaps](#known-gaps) is missing. Test files ending in
 `.e2e-spec.ts` are in `apps/api/test`.
 
-| ID     | Requirement                                                               | Module        | Test                                                                                              | State       |
-| ------ | ------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------- | ----------- |
-| AUTH-1 | Register an organization; it is usable once the email address is verified | auth          | `auth-account.e2e-spec.ts`                                                                        | Done        |
-| AUTH-2 | Sign in, stay signed in, sign out                                         | auth          | `auth-rbac.e2e-spec.ts`                                                                           | Done        |
-| AUTH-3 | Reset a forgotten password with a single-use link                         | auth          | `auth-account.e2e-spec.ts`                                                                        | Done        |
-| AUTH-4 | See active sessions and end them at once                                  | auth          | `auth-account.e2e-spec.ts`                                                                        | Done        |
-| AUTH-5 | A copied refresh token ends the session                                   | auth          | `auth-account.e2e-spec.ts`                                                                        | Done        |
-| AUTH-6 | Repeated failed attempts are blocked                                      | auth          | `rate-limit.e2e-spec.ts`                                                                          | Done        |
-| TEN-1  | Users cannot access another organization's data                           | all           | `auth-rbac`, `hr-crm`, `inventory-sales-purchasing`, `files-hr`, `roles-permissions`, `org-admin` | Done        |
-| RBAC-1 | Every protected route checks permissions on the server                    | authorization | `roles-permissions.e2e-spec.ts`                                                                   | Done        |
-| RBAC-2 | Nobody can raise their own access                                         | authorization | `roles-permissions.e2e-spec.ts`                                                                   | Done        |
-| RBAC-3 | An organization always keeps an active administrator                      | authorization | `roles-permissions`, `org-admin`                                                                  | Done        |
-| USER-1 | Invite, suspend, reactivate and deactivate users                          | users         | `org-admin.e2e-spec.ts`                                                                           | Done        |
-| USER-2 | See what a user did                                                       | users         | `org-admin.e2e-spec.ts`                                                                           | Done        |
-| ORG-1  | Manage branches and departments                                           | organizations | `org-admin.e2e-spec.ts`                                                                           | Done        |
-| ORG-2  | Set currency, time zone, date format and tax rate                         | organizations | `org-admin.e2e-spec.ts`                                                                           | Done        |
-| ORG-3  | Switch modules off and on                                                 | organizations | `org-admin.e2e-spec.ts`                                                                           | Done        |
-| ORG-4  | Upload an organization logo                                               | organizations | None                                                                                              | Planned     |
-| ORG-5  | Define custom fields                                                      | None          | None                                                                                              | Planned     |
-| HR-1   | Manage employees, designations and attendance                             | hr            | `hr-crm.e2e-spec.ts`                                                                              | Done        |
-| HR-2   | Leave needs approval, never by the person who asked                       | hr            | `leave-rules.e2e-spec.ts`                                                                         | Done        |
-| HR-3   | Leave stays within the yearly limit and does not overlap                  | hr            | `leave-rules.e2e-spec.ts`                                                                         | Done        |
-| HR-4   | Keep employee documents, hidden from users without HR access              | hr, files     | `files-hr`, `document-rules`                                                                      | Partly      |
-| CRM-1  | Manage leads, customers, contacts and opportunities                       | crm           | `hr-crm.e2e-spec.ts`                                                                              | Done        |
-| CRM-2  | Convert a lead into a customer                                            | crm           | `hr-crm.e2e-spec.ts`                                                                              | Done        |
-| INV-1  | Every stock change is a movement in the ledger                            | inventory     | `inventory-sales-purchasing.e2e-spec.ts`                                                          | Done        |
-| INV-2  | Stock never becomes negative, also with parallel requests                 | inventory     | `concurrency.e2e-spec.ts`                                                                         | Done        |
-| INV-3  | Move stock between warehouses                                             | inventory     | `concurrency.e2e-spec.ts`                                                                         | Done        |
-| INV-4  | Warn about low stock                                                      | inventory     | `inventory-sales-purchasing.e2e-spec.ts`                                                          | Done        |
-| SAL-1  | Turn a quotation into one order                                           | sales         | `document-rules.e2e-spec.ts`                                                                      | Done        |
-| SAL-2  | Confirming reserves stock; fulfilling removes it                          | sales         | `concurrency.e2e-spec.ts`                                                                         | Done        |
-| SAL-3  | A paid invoice cannot be voided, and invoices cannot be edited            | sales         | `document-rules.e2e-spec.ts`                                                                      | Done        |
-| SAL-4  | Payments cannot exceed the invoice                                        | sales         | `concurrency.e2e-spec.ts`                                                                         | Done        |
-| PUR-1  | A purchase request is reviewed by someone else                            | purchasing    | `document-rules.e2e-spec.ts`                                                                      | Done        |
-| PUR-2  | Goods received cannot exceed the order                                    | purchasing    | `concurrency.e2e-spec.ts`                                                                         | Done        |
-| PUR-3  | Supplier bills cannot exceed the order                                    | purchasing    | `concurrency.e2e-spec.ts`                                                                         | Done        |
-| FIN-1  | Finance: accounts, income, expenses, summary                              | finance       |                                                                                                   | In progress |
-| REP-1  | Reports with filters and export                                           | None          | None                                                                                              | Planned     |
-| DASH-1 | Dashboard suited to the user's role                                       | dashboard     | `roles-permissions.e2e-spec.ts`                                                                   | Partly      |
-| NOT-1  | Notifications for approvals, invoices and payments                        | notifications | None                                                                                              | Planned     |
-| FILE-1 | Upload and download files                                                 | files         | `files-hr.e2e-spec.ts`                                                                            | Partly      |
-| AUD-1  | Record security and business events                                       | all           | `auth-account`, `roles-permissions`, `document-rules`                                             | Partly      |
+| ID     | Requirement                                                               | Module        | Test                                                                                              | State   |
+| ------ | ------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------- | ------- |
+| AUTH-1 | Register an organization; it is usable once the email address is verified | auth          | `auth-account.e2e-spec.ts`                                                                        | Done    |
+| AUTH-2 | Sign in, stay signed in, sign out                                         | auth          | `auth-rbac.e2e-spec.ts`                                                                           | Done    |
+| AUTH-3 | Reset a forgotten password with a single-use link                         | auth          | `auth-account.e2e-spec.ts`                                                                        | Done    |
+| AUTH-4 | See active sessions and end them at once                                  | auth          | `auth-account.e2e-spec.ts`                                                                        | Done    |
+| AUTH-5 | A copied refresh token ends the session                                   | auth          | `auth-account.e2e-spec.ts`                                                                        | Done    |
+| AUTH-6 | Repeated failed attempts are blocked                                      | auth          | `rate-limit.e2e-spec.ts`                                                                          | Done    |
+| TEN-1  | Users cannot access another organization's data                           | all           | `auth-rbac`, `hr-crm`, `inventory-sales-purchasing`, `files-hr`, `roles-permissions`, `org-admin` | Done    |
+| RBAC-1 | Every protected route checks permissions on the server                    | authorization | `roles-permissions.e2e-spec.ts`                                                                   | Done    |
+| RBAC-2 | Nobody can raise their own access                                         | authorization | `roles-permissions.e2e-spec.ts`                                                                   | Done    |
+| RBAC-3 | An organization always keeps an active administrator                      | authorization | `roles-permissions`, `org-admin`                                                                  | Done    |
+| USER-1 | Invite, suspend, reactivate and deactivate users                          | users         | `org-admin.e2e-spec.ts`                                                                           | Done    |
+| USER-2 | See what a user did                                                       | users         | `org-admin.e2e-spec.ts`                                                                           | Done    |
+| ORG-1  | Manage branches and departments                                           | organizations | `org-admin.e2e-spec.ts`                                                                           | Done    |
+| ORG-2  | Set currency, time zone, date format and tax rate                         | organizations | `org-admin.e2e-spec.ts`                                                                           | Done    |
+| ORG-3  | Switch modules off and on                                                 | organizations | `org-admin.e2e-spec.ts`                                                                           | Done    |
+| ORG-4  | Upload an organization logo                                               | organizations | None                                                                                              | Planned |
+| ORG-5  | Define custom fields                                                      | None          | None                                                                                              | Planned |
+| HR-1   | Manage employees, designations and attendance                             | hr            | `hr-crm.e2e-spec.ts`                                                                              | Done    |
+| HR-2   | Leave needs approval, never by the person who asked                       | hr            | `leave-rules.e2e-spec.ts`                                                                         | Done    |
+| HR-3   | Leave stays within the yearly limit and does not overlap                  | hr            | `leave-rules.e2e-spec.ts`                                                                         | Done    |
+| HR-4   | Keep employee documents, hidden from users without HR access              | hr, files     | `files-hr`, `document-rules`                                                                      | Partly  |
+| CRM-1  | Manage leads, customers, contacts and opportunities                       | crm           | `hr-crm.e2e-spec.ts`                                                                              | Done    |
+| CRM-2  | Convert a lead into a customer                                            | crm           | `hr-crm.e2e-spec.ts`                                                                              | Done    |
+| INV-1  | Every stock change is a movement in the ledger                            | inventory     | `inventory-sales-purchasing.e2e-spec.ts`                                                          | Done    |
+| INV-2  | Stock never becomes negative, also with parallel requests                 | inventory     | `concurrency.e2e-spec.ts`                                                                         | Done    |
+| INV-3  | Move stock between warehouses                                             | inventory     | `concurrency.e2e-spec.ts`                                                                         | Done    |
+| INV-4  | Warn about low stock                                                      | inventory     | `inventory-sales-purchasing.e2e-spec.ts`                                                          | Done    |
+| SAL-1  | Turn a quotation into one order                                           | sales         | `document-rules.e2e-spec.ts`                                                                      | Done    |
+| SAL-2  | Confirming reserves stock; fulfilling removes it                          | sales         | `concurrency.e2e-spec.ts`                                                                         | Done    |
+| SAL-3  | A paid invoice cannot be voided, and invoices cannot be edited            | sales         | `document-rules.e2e-spec.ts`                                                                      | Done    |
+| SAL-4  | Payments cannot exceed the invoice                                        | sales         | `concurrency.e2e-spec.ts`                                                                         | Done    |
+| PUR-1  | A purchase request is reviewed by someone else                            | purchasing    | `document-rules.e2e-spec.ts`                                                                      | Done    |
+| PUR-2  | Goods received cannot exceed the order                                    | purchasing    | `concurrency.e2e-spec.ts`                                                                         | Done    |
+| PUR-3  | Supplier bills cannot exceed the order                                    | purchasing    | `concurrency.e2e-spec.ts`                                                                         | Done    |
+| FIN-1  | Finance: accounts, income, expenses, transfers, summary                   | finance       | `finance.e2e-spec.ts`, `post-payment.spec.ts`, `finance.test.tsx`                                 | Done    |
+| REP-1  | Reports with filters and export                                           | None          | None                                                                                              | Planned |
+| DASH-1 | Dashboard suited to the user's role                                       | dashboard     | `roles-permissions.e2e-spec.ts`                                                                   | Partly  |
+| NOT-1  | Notifications for approvals, invoices and payments                        | notifications | None                                                                                              | Planned |
+| FILE-1 | Upload and download files                                                 | files         | `files-hr.e2e-spec.ts`                                                                            | Partly  |
+| AUD-1  | Record security and business events                                       | all           | `auth-account`, `roles-permissions`, `document-rules`                                             | Partly  |
 
 ## Other requirements
 
@@ -99,8 +99,7 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 
 ## Known gaps
 
-- The web app has no pages for Finance and Reports; their menu entries lead to
-  "not found". The search box in the header does nothing.
+- The web app has no page for Reports; its menu entry leads to "not found". The search box in the header does nothing.
 - The dashboard's finance and orders panels are placeholders, and its content does
   not depend on the role, except for recent activity.
 - Files can be uploaded for employees in the web app, but downloaded only through

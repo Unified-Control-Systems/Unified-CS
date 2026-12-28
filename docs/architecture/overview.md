@@ -56,6 +56,7 @@ DTOs (validation) and services (rules and queries).
 | `inventory`                                     | Catalogue, warehouses, stock ledger                             | Yes                 |
 | `sales`                                         | Quotations to customer payments; needs CRM and Inventory        | Yes                 |
 | `purchasing`                                    | Requests to supplier payments; needs Inventory                  | Yes                 |
+| `finance`                                       | Accounts, income, expenses, transfers, summary                  | Yes                 |
 | `files`, `notifications`, `dashboard`, `health` | Shared services                                                 |                     |
 
 ```mermaid
@@ -68,6 +69,10 @@ flowchart LR
 
 Only the stock ledger service of `inventory` changes stock. Sales and
 Purchasing call it instead of writing to the stock tables.
+
+Sales and Purchasing post each payment to Finance in the transaction that records
+it. They do so even while Finance is switched off, so that nothing is missing
+when it is switched on.
 
 ## A request
 

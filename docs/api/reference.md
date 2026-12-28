@@ -258,6 +258,22 @@ Costs default to the product's cost price. Without `taxAmount`, tax is 0; the de
 | `POST /purchasing/invoices/:id/payments` | `purchasing.create`  | Body: `amount`, optional `method`, `reference`, `notes`. Refused above the balance.                                                                                                               |
 | `GET /purchasing/payments`               | `purchasing.read`    | All supplier payments.                                                                                                                                                                            |
 
+## Finance
+
+Amounts are sent as numbers with at most two decimals and returned as text. Dates are days, such as `2026-12-31`, in the organization's time zone.
+
+| Route                                 | Permission       | Notes                                                                                                                                                                                                                                        |
+| ------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /finance/summary`                | `finance.read`   | Optional `from`, `to`. Revenue, expenses and profit without tax, the tax itself, and totals by account for the period; balances and unpaid invoices as of now.                                                                               |
+| `GET /finance/open-invoices`          | `finance.read`   | `kind` is `receivable` or `payable`; optional `page`, `pageSize`. Earliest due date first.                                                                                                                                                   |
+| `GET /finance/accounts`               | `finance.read`   | All accounts, with the balance of those that hold money.                                                                                                                                                                                     |
+| `POST /finance/accounts`              | `finance.update` | Body: `code`, `name`, `type` (`MONEY`, `INCOME`, `EXPENSE`); optional `description`, `openingBalance` (only `MONEY`).                                                                                                                        |
+| `PATCH /finance/accounts/:id`         | `finance.update` | Body: any of `code`, `name`, `description`, `openingBalance`, `isActive`.                                                                                                                                                                    |
+| `DELETE /finance/accounts/:id`        | `finance.update` | Refused for an account with transactions, or one that payments are posted to.                                                                                                                                                                |
+| `GET /finance/transactions`           | `finance.read`   | Optional `type`, `accountId`, `from`, `to`, `search`, `page`, `pageSize`. Newest first, void ones included.                                                                                                                                  |
+| `POST /finance/transactions`          | `finance.create` | Body: `type` (`INCOME`, `EXPENSE`, `TRANSFER`), `date`, `amount`, `accountId`, `moneyAccountId`, `description`; optional `taxAmount` (part of `amount`), `party`, `reference`, `requestId`. Repeating a `requestId` returns the first entry. |
+| `POST /finance/transactions/:id/void` | `finance.update` | Body: `reason`. Refused for the entry of a customer or supplier payment.                                                                                                                                                                     |
+
 ## Files
 
 Allowed types: PDF, PNG, JPEG, WebP, plain text, DOCX and XLSX, judged by the type the client declares. Files of employee documents also need `hr.read`; without it they are answered as if they did not exist.

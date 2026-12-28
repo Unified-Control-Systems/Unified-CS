@@ -62,6 +62,9 @@ system roles; it can add its own. The source is
 | `purchasing.delete`   | Reserved; no route uses it yet                                   |    x    |              |                     |                 |              |
 | `purchasing.approve`  | Approve or reject purchase requests                              |    x    |              |                     |                 |      x       |
 | `purchasing.receive`  | Record goods receipts against purchase orders                    |    x    |              |          x          |                 |              |
+| `finance.read`        | View accounts, transactions, and the financial summary           |    x    |              |                     |                 |      x       |
+| `finance.create`      | Record income, expenses, and transfers                           |    x    |              |                     |                 |      x       |
+| `finance.update`      | Manage finance accounts and void transactions                    |    x    |              |                     |                 |      x       |
 | `files.read`          | View and download uploaded files                                 |    x    |      x       |                     |                 |              |
 | `files.create`        | Upload business and employee documents                           |    x    |      x       |                     |                 |              |
 | `files.delete`        | Delete uploaded files                                            |    x    |      x       |                     |                 |              |

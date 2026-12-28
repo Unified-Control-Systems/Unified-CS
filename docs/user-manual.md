@@ -146,6 +146,33 @@ mistake can be voided with **Void** until a payment is recorded.
 7. On **Supplier Bills** choose **Pay Bill** when you have paid. The system records
    the payment; it does not move money.
 
+## Finance
+
+**Finance** shows money that was actually received and paid. Amounts under
+revenue and expenses are without tax.
+
+- **Overview** shows revenue, expenses and profit for a period you choose. Under
+  **Right now** it shows what is owed and the balance of each money account.
+- **Transactions** lists everything. Payments recorded in Sales and Purchasing
+  appear here by themselves; do not enter them again.
+- **Unpaid invoices** lists what customers owe you and what you owe suppliers,
+  the earliest due date first.
+- **Accounts** holds the places where money is kept and the kinds of income and
+  expense.
+
+To start, open **Accounts**, edit **Bank** and **Cash**, and enter each
+**Opening balance**.
+
+To record income, an expense or a transfer:
+
+1. On **Transactions** choose **Record transaction**.
+2. Choose the type and fill in the form. The amount includes tax.
+3. If it contains tax, enter it, or choose the button with your organization's
+   tax rate to have it worked out.
+
+A transaction cannot be changed. If it is wrong, choose **Void**, give a reason,
+and record it again. A payment from Sales or Purchasing cannot be voided.
+
 ## When something does not work
 
 | Message or problem                             | What to do                                               |
@@ -154,6 +181,6 @@ mistake can be voided with **Void** until a payment is recorded.
 | The module is turned off for your organization | An administrator can switch it on under **Organization** |
 | Too many attempts                              | Wait for the time shown, then try again                  |
 | The link does not work                         | It was used, replaced or has expired. Ask for a new one  |
-| Finance or Reports shows "not found"           | These areas are not available yet                        |
+| Reports shows "not found"                      | This area is not available yet                           |
 
 The bell shows your notifications. At present these are low-stock warnings.

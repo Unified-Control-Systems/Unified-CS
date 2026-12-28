@@ -1,7 +1,7 @@
 # Data model
 
 The database is PostgreSQL 17, accessed through Prisma 7. The source of truth is
-[`schema.prisma`](../../apps/api/prisma/schema.prisma): 49 tables and 22 enums.
+[`schema.prisma`](../../apps/api/prisma/schema.prisma): 51 tables and 24 enums.
 
 ## Conventions
 
@@ -158,6 +158,24 @@ erDiagram
 "One live order" and "one not void" are rules of the API; the tables would allow
 more.
 
+## Finance
+
+```mermaid
+erDiagram
+    FinanceAccount ||--o{ FinanceTransaction : "account"
+    FinanceAccount ||--o{ FinanceTransaction : "money account"
+    CustomerPayment |o--o| FinanceTransaction : "posted as"
+    SupplierPayment |o--o| FinanceTransaction : "posted as"
+```
+
+- `FinanceAccount` is a place where money is kept (`MONEY`), or what it was
+  received or spent for (`INCOME`, `EXPENSE`). `systemKey` marks the four that
+  payments are posted to: `CASH`, `BANK`, `SALES` and `PURCHASES`.
+- `FinanceTransaction` has a positive `amount` that includes `taxAmount`. It is
+  never edited or deleted; a mistake is voided. Balances are summed when asked
+  for and not stored.
+- This is single-entry bookkeeping. There is no general ledger.
+
 ## Migrations
 
 | Migration                                       | Adds                                                                                                       |
@@ -168,6 +186,7 @@ more.
 | `20261201145903_add_inventory_sales_purchasing` | Inventory, sales and purchasing                                                                            |
 | `20261228110000_auth_completion`                | One-time tokens, session families, verified email date                                                     |
 | `20261229100000_add_invitations`                | The invitation token purpose                                                                               |
+| `20261229120000_add_finance`                    | Finance accounts and transactions; posts existing payments; `finance.*` permissions for the built-in roles |
 
 To change the schema:
 

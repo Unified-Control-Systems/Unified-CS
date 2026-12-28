@@ -98,8 +98,8 @@ limits.
 
 Recorded with user, time, IP address and browser where known: sign-ins and other
 account events, changes to users, roles, branches, departments and settings,
-stock adjustments and transfers, sales and purchasing steps, and file uploads and
-deletions. Passwords and tokens are never recorded. No route changes or deletes
+stock adjustments and transfers, sales and purchasing steps, finance accounts and
+transactions, and file uploads and deletions. Passwords and tokens are never recorded. No route changes or deletes
 audit entries.
 
 HR and CRM changes, product and supplier changes, renaming the organization and
