@@ -1,12 +1,19 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 
-import { LeaveStatus, Prisma } from '../../generated/prisma/client.js';
+import {
+  LeaveStatus,
+  LeaveType,
+  Prisma,
+  type LeaveRequest,
+} from '../../generated/prisma/client.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
+import { lockTenantRow } from '../../common/database/row-lock.js';
 import {
   CreateDesignationDto,
   CreateEmployeeDocumentDto,
@@ -17,6 +24,38 @@ import {
   UpdateDesignationDto,
   UpdateEmployeeDto,
 } from './dto/hr.dto.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Days of leave an employee may take per calendar year, by type.
+ * Every calendar day of a request counts, weekends included. null = unlimited.
+ */
+const YEARLY_LEAVE_ALLOWANCE_DAYS: Record<LeaveType, number | null> = {
+  ANNUAL: 20,
+  SICK: 12,
+  CASUAL: 10,
+  UNPAID: null,
+};
+
+function toDateOnly(value: string): Date {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new BadRequestException(`Invalid date: ${value}`);
+  }
+  date.setUTCHours(0, 0, 0, 0);
+  return date;
+}
+
+/** Number of days of an inclusive date range that fall in the given year. */
+function leaveDaysInYear(
+  leave: { startDate: Date; endDate: Date },
+  year: number,
+): number {
+  const from = Math.max(leave.startDate.getTime(), Date.UTC(year, 0, 1));
+  const to = Math.min(leave.endDate.getTime(), Date.UTC(year, 11, 31));
+  return Math.max(Math.round((to - from) / DAY_MS) + 1, 0);
+}
 
 @Injectable()
 export class HrService {
@@ -375,33 +414,52 @@ export class HrService {
   }
 
   async createLeaveRequest(organizationId: string, dto: CreateLeaveRequestDto) {
-    await this.assertEmployeeInOrg(organizationId, dto.employeeId);
-
-    const startDate = new Date(dto.startDate);
-    const endDate = new Date(dto.endDate);
+    const startDate = toDateOnly(dto.startDate);
+    const endDate = toDateOnly(dto.endDate);
     if (endDate < startDate) {
-      throw new BadRequestException('End date cannot be earlier than start date');
+      throw new BadRequestException(
+        'End date cannot be earlier than start date',
+      );
     }
 
-    return this.prisma.leaveRequest.create({
-      data: {
-        organizationId,
-        employeeId: dto.employeeId,
-        leaveType: dto.leaveType,
+    return this.prisma.$transaction(async (tx) => {
+      // Locking the employee serializes every change to their leave.
+      await lockTenantRow(tx, 'Employee', organizationId, dto.employeeId);
+      const employee = await tx.employee.findFirst({
+        where: { id: dto.employeeId, organizationId },
+        select: { id: true },
+      });
+      if (!employee) throw new NotFoundException('Employee not found');
+
+      const period = {
+        employeeId: employee.id,
+        leaveType: dto.leaveType ?? LeaveType.ANNUAL,
         startDate,
         endDate,
-        reason: dto.reason.trim(),
-      },
-      include: {
-        employee: {
-          select: {
-            id: true,
-            employeeCode: true,
-            firstName: true,
-            lastName: true,
+      };
+      // Pending requests hold their days until they are reviewed.
+      await this.assertLeaveAllowed(tx, organizationId, period, [
+        LeaveStatus.PENDING,
+        LeaveStatus.APPROVED,
+      ]);
+
+      return tx.leaveRequest.create({
+        data: {
+          organizationId,
+          ...period,
+          reason: dto.reason.trim(),
+        },
+        include: {
+          employee: {
+            select: {
+              id: true,
+              employeeCode: true,
+              firstName: true,
+              lastName: true,
+            },
           },
         },
-      },
+      });
     });
   }
 
@@ -412,37 +470,132 @@ export class HrService {
     status: LeaveStatus,
     dto: ReviewLeaveRequestDto,
   ) {
-    const leave = await this.prisma.leaveRequest.findFirst({
-      where: { id, organizationId },
-    });
-    if (!leave) throw new NotFoundException('Leave request not found');
+    return this.prisma.$transaction(async (tx) => {
+      const request = await tx.leaveRequest.findFirst({
+        where: { id, organizationId },
+        select: { employeeId: true },
+      });
+      if (!request) throw new NotFoundException('Leave request not found');
 
-    if (leave.status !== 'PENDING') {
-      throw new BadRequestException('Leave request has already been reviewed');
-    }
+      await lockTenantRow(tx, 'Employee', organizationId, request.employeeId);
+      const leave = await tx.leaveRequest.findFirst({
+        where: { id, organizationId },
+        include: { employee: { select: { userId: true, email: true } } },
+      });
+      if (!leave) throw new NotFoundException('Leave request not found');
 
-    return this.prisma.leaveRequest.update({
-      where: { id },
-      data: {
-        status,
-        approvedById: reviewerId,
-        reviewNotes: dto.reviewNotes?.trim(),
-        reviewedAt: new Date(),
-      },
-      include: {
-        employee: {
-          select: {
-            id: true,
-            employeeCode: true,
-            firstName: true,
-            lastName: true,
+      const reviewer = await tx.user.findFirst({
+        where: { id: reviewerId, organizationId },
+        select: { email: true },
+      });
+      // Employees need not be linked to a user, so compare the email as well.
+      if (
+        leave.employee.userId === reviewerId ||
+        leave.employee.email.toLowerCase() === reviewer?.email.toLowerCase()
+      ) {
+        throw new ForbiddenException(
+          'You cannot review your own leave request',
+        );
+      }
+
+      if (leave.status !== LeaveStatus.PENDING) {
+        throw new BadRequestException(
+          'Leave request has already been reviewed',
+        );
+      }
+
+      if (status === LeaveStatus.APPROVED) {
+        await this.assertLeaveAllowed(tx, organizationId, leave, [
+          LeaveStatus.APPROVED,
+        ]);
+      }
+
+      return tx.leaveRequest.update({
+        where: { id },
+        data: {
+          status,
+          approvedById: reviewerId,
+          reviewNotes: dto.reviewNotes?.trim(),
+          reviewedAt: new Date(),
+        },
+        include: {
+          employee: {
+            select: {
+              id: true,
+              employeeCode: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          approvedBy: {
+            select: { id: true, firstName: true, lastName: true },
           },
         },
-        approvedBy: {
-          select: { id: true, firstName: true, lastName: true },
-        },
-      },
+      });
     });
+  }
+
+  /**
+   * Rejects leave that overlaps the employee's other leave in `statuses`, or
+   * that together with it exceeds the yearly allowance of its type.
+   * The caller must hold the lock on the employee row.
+   */
+  private async assertLeaveAllowed(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    period: Pick<
+      LeaveRequest,
+      'employeeId' | 'leaveType' | 'startDate' | 'endDate'
+    >,
+    statuses: LeaveStatus[],
+  ) {
+    const { employeeId, leaveType, startDate, endDate } = period;
+
+    const overlapping = await tx.leaveRequest.findFirst({
+      where: {
+        organizationId,
+        employeeId,
+        status: { in: statuses },
+        startDate: { lte: endDate },
+        endDate: { gte: startDate },
+      },
+      select: { id: true },
+    });
+    if (overlapping) {
+      throw new ConflictException(
+        'Leave request overlaps another leave request of this employee',
+      );
+    }
+
+    const allowance = YEARLY_LEAVE_ALLOWANCE_DAYS[leaveType];
+    if (allowance === null) return;
+
+    const firstYear = startDate.getUTCFullYear();
+    const lastYear = endDate.getUTCFullYear();
+    const counted = await tx.leaveRequest.findMany({
+      where: {
+        organizationId,
+        employeeId,
+        leaveType,
+        status: { in: statuses },
+        startDate: { lte: new Date(Date.UTC(lastYear, 11, 31)) },
+        endDate: { gte: new Date(Date.UTC(firstYear, 0, 1)) },
+      },
+      select: { startDate: true, endDate: true },
+    });
+
+    for (let year = firstYear; year <= lastYear; year++) {
+      const requested = leaveDaysInYear(period, year);
+      const used = counted.reduce(
+        (days, leave) => days + leaveDaysInYear(leave, year),
+        0,
+      );
+      if (used + requested > allowance) {
+        throw new BadRequestException(
+          `Insufficient ${leaveType} leave balance for ${year} (remaining: ${Math.max(allowance - used, 0)}, requested: ${requested})`,
+        );
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------

@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HrService } from './hr.service.js';
@@ -10,6 +14,8 @@ describe('HrService', () => {
   const reviewerId = '44444444-4444-4444-4444-444444444444';
 
   const mockPrisma = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    $transaction: vi.fn((cb: (tx: unknown) => unknown) => cb(mockPrisma)),
     designation: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
@@ -79,36 +85,97 @@ describe('HrService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('approves a pending leave request with reviewer metadata', async () => {
-    mockPrisma.leaveRequest.findFirst.mockResolvedValue({
+  describe('reviewLeaveRequest', () => {
+    const pendingLeave = {
       id: leaveId,
       organizationId: orgId,
+      employeeId: empId,
+      leaveType: 'ANNUAL',
+      startDate: new Date('2026-06-01'),
+      endDate: new Date('2026-06-05'),
       status: 'PENDING',
-    });
-    mockPrisma.leaveRequest.update.mockResolvedValue({
-      id: leaveId,
-      status: 'APPROVED',
+      employee: { userId: 'someone-else', email: 'employee@example.test' },
+    };
+    const review = (status: 'APPROVED' | 'REJECTED' = 'APPROVED') =>
+      service.reviewLeaveRequest(orgId, leaveId, reviewerId, status, {
+        reviewNotes: 'Reviewed by manager',
+      });
+
+    beforeEach(() => {
+      mockPrisma.user.findFirst.mockResolvedValue({
+        email: 'Manager@example.test',
+      });
+      mockPrisma.leaveRequest.findMany.mockResolvedValue([]);
+      // Reads in order: the request, the locked request, overlapping leave.
+      mockPrisma.leaveRequest.findFirst
+        .mockReset()
+        .mockResolvedValueOnce(pendingLeave)
+        .mockResolvedValueOnce(pendingLeave)
+        .mockResolvedValueOnce(null);
+      mockPrisma.leaveRequest.update.mockResolvedValue({
+        id: leaveId,
+        status: 'APPROVED',
+      });
     });
 
-    const result = await service.reviewLeaveRequest(
-      orgId,
-      leaveId,
-      reviewerId,
-      'APPROVED',
-      { reviewNotes: 'Approved by manager' },
-    );
+    const withLeave = (overrides: object) =>
+      mockPrisma.leaveRequest.findFirst
+        .mockReset()
+        .mockResolvedValueOnce(pendingLeave)
+        .mockResolvedValueOnce({ ...pendingLeave, ...overrides })
+        .mockResolvedValueOnce(null);
 
-    expect(result.status).toBe('APPROVED');
-    expect(mockPrisma.leaveRequest.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: leaveId },
-        data: expect.objectContaining({
-          status: 'APPROVED',
-          approvedById: reviewerId,
-          reviewNotes: 'Approved by manager',
+    it('approves a pending leave request with reviewer metadata', async () => {
+      const result = await review();
+
+      expect(result.status).toBe('APPROVED');
+      expect(mockPrisma.leaveRequest.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: leaveId },
+          data: expect.objectContaining({
+            status: 'APPROVED',
+            approvedById: reviewerId,
+            reviewNotes: 'Reviewed by manager',
+          }),
         }),
-      }),
-    );
+      );
+    });
+
+    it.each([
+      ['linked user', { userId: reviewerId, email: 'x@example.test' }],
+      ['same email', { userId: null, email: 'manager@example.test' }],
+    ])('blocks reviewing your own request (%s)', async (_, employee) => {
+      for (const status of ['APPROVED', 'REJECTED'] as const) {
+        withLeave({ employee });
+        await expect(review(status)).rejects.toThrow(ForbiddenException);
+      }
+      expect(mockPrisma.leaveRequest.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a request that was reviewed while waiting for the lock', async () => {
+      withLeave({ status: 'REJECTED' });
+      await expect(review()).rejects.toThrow(BadRequestException);
+    });
+
+    it.each([
+      // 11 + 10 days: over the total allowance, but within it in each year.
+      ['2026-12-21', '2027-01-10', true],
+      ['2026-12-11', '2026-12-31', false],
+      // 21 days in 2027 although 2026 has room.
+      ['2026-12-31', '2027-01-21', false],
+    ])('counts %s to %s against each year', async (from, to, allowed) => {
+      withLeave({ startDate: new Date(from), endDate: new Date(to) });
+      if (allowed) {
+        expect((await review()).status).toBe('APPROVED');
+      } else {
+        await expect(review()).rejects.toThrow('Insufficient ANNUAL');
+      }
+    });
+
+    it('does not limit unpaid leave', async () => {
+      withLeave({ leaveType: 'UNPAID', endDate: new Date('2027-05-31') });
+      expect((await review()).status).toBe('APPROVED');
+    });
   });
 
   it('validates and links fileId when adding an employee document', async () => {
