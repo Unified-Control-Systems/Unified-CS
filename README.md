@@ -13,7 +13,7 @@ It is a final-year capstone project and is still being built.
 | Accounts          | Works                 | Register an organization, sign in, reset a password, change a password, see and end sessions                           |
 | Users and roles   | Works                 | Invite, suspend and deactivate users; custom roles; 43 permissions                                                     |
 | Organization      | Works                 | Branches, departments, currency, time zone, date format, tax rate, switching modules off                               |
-| HR                | Works                 | Employees, designations, attendance, leave with approval and yearly limits, documents                                  |
+| HR                | Works                 | Employees, designations, attendance, leave with approval and yearly limits, documents with files                       |
 | CRM               | Works                 | Leads, customers, contacts, opportunities, interactions, follow-ups                                                    |
 | Inventory         | Works                 | Products, categories, warehouses, suppliers, stock ledger, adjustments, transfers, low-stock alerts                    |
 | Sales             | Works                 | Quotation, order, stock reservation, invoice, payment                                                                  |

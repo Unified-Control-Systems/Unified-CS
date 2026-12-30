@@ -160,7 +160,7 @@ cannot be changed.
 
 ## HR
 
-Yearly limits per employee: ANNUAL 20, SICK 12 and CASUAL 10 days; UNPAID has none. Every calendar day counts, weekends included.
+Yearly limits per employee: ANNUAL 20, SICK 12 and CASUAL 10 days; UNPAID has none. Every calendar day counts, weekends included. In updates of HR and CRM records, `null` clears an optional value.
 
 | Route                                       | Permission   | Notes                                                                                                                                                                                                |
 | ------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -172,7 +172,7 @@ Yearly limits per employee: ANNUAL 20, SICK 12 and CASUAL 10 days; UNPAID has no
 | `GET /hr/employees`                         | `hr.read`    | Paged. Query: `search` (name, code, email), `status`.                                                                                                                                                |
 | `GET /hr/employees/:id`                     | `hr.read`    | One employee with documents and the latest 15 attendance and leave records.                                                                                                                          |
 | `POST /hr/employees`                        | `hr.create`  | Body: `employeeCode`, `firstName`, `lastName`, `email`, optional `userId`, `branchId`, `departmentId`, `designationId`, `joiningDate`, `employmentType`, `status` `customFields` and contact fields. |
-| `PATCH /hr/employees/:id`                   | `hr.update`  | The same fields except `employeeCode`, `userId` and `joiningDate`.                                                                                                                                   |
+| `PATCH /hr/employees/:id`                   | `hr.update`  | The same fields except `employeeCode` and `userId`.                                                                                                                                                  |
 | `DELETE /hr/employees/:id`                  | `hr.delete`  | Permanently deletes the employee with their attendance, leave and documents.                                                                                                                         |
 | `GET /hr/attendance`                        | `hr.read`    | Paged. Query: `search` (employee name, code).                                                                                                                                                        |
 | `POST /hr/attendance`                       | `hr.create`  | Body: `employeeId`, `date`, optional `checkIn`, `checkOut`, `status`, `notes`. A second call for the same day updates the record.                                                                    |
@@ -190,7 +190,7 @@ Yearly limits per employee: ANNUAL 20, SICK 12 and CASUAL 10 days; UNPAID has no
 | ------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------- |
 | `GET /crm/leads`                | `crm.read`   | Paged. Query: `search` (name, email, company), `status`.                                                 |
 | `POST /crm/leads`               | `crm.create` | Body: `name`, optional `email`, `phone`, `company`, `source`, `status`, `notes`. Assigned to the caller. |
-| `PATCH /crm/leads/:id`          | `crm.update` | The same fields.                                                                                         |
+| `PATCH /crm/leads/:id`          | `crm.update` | The same fields. 400 for a status to or from `CONVERTED`; convert the lead instead.                      |
 | `DELETE /crm/leads/:id`         | `crm.delete` | Deletes the lead.                                                                                        |
 | `POST /crm/leads/:id/convert`   | `crm.update` | Creates a customer and a primary contact, once per lead. Required custom fields stay empty.              |
 | `GET /crm/customers`            | `crm.read`   | Paged. Query: `search` (name, email, industry).                                                          |

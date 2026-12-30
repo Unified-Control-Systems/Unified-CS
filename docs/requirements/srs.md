@@ -61,12 +61,12 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 | ORG-3  | Switch modules off and on                                                 | organizations | `org-admin.e2e-spec.ts`                                                                           | Done    |
 | ORG-4  | Upload an organization logo                                               | organizations | None                                                                                              | Planned |
 | ORG-5  | Define custom fields for customers, products and employees                | custom-fields | `custom-fields.e2e-spec.ts`                                                                       | Done    |
-| HR-1   | Manage employees, designations and attendance                             | hr            | `hr-crm.e2e-spec.ts`                                                                              | Done    |
+| HR-1   | Manage employees, designations and attendance                             | hr            | `hr-crm`, `hr-crm-changes`                                                                        | Done    |
 | HR-2   | Leave needs approval, never by the person who asked                       | hr            | `leave-rules.e2e-spec.ts`                                                                         | Done    |
 | HR-3   | Leave stays within the yearly limit and does not overlap                  | hr            | `leave-rules.e2e-spec.ts`                                                                         | Done    |
-| HR-4   | Keep employee documents, hidden from users without HR access              | hr, files     | `files-hr`, `document-rules`                                                                      | Partly  |
-| CRM-1  | Manage leads, customers, contacts and opportunities                       | crm           | `hr-crm.e2e-spec.ts`                                                                              | Done    |
-| CRM-2  | Convert a lead into a customer                                            | crm           | `hr-crm.e2e-spec.ts`                                                                              | Done    |
+| HR-4   | Keep employee documents, hidden from users without HR access              | hr, files     | `files-hr`, `document-rules`                                                                      | Done    |
+| CRM-1  | Manage leads, customers, contacts and opportunities                       | crm           | `hr-crm`, `hr-crm-changes`                                                                        | Done    |
+| CRM-2  | Convert a lead into a customer                                            | crm           | `hr-crm`, `hr-crm-changes`                                                                        | Done    |
 | INV-1  | Every stock change is a movement in the ledger                            | inventory     | `inventory-sales-purchasing.e2e-spec.ts`                                                          | Done    |
 | INV-2  | Stock never becomes negative, also with parallel requests                 | inventory     | `concurrency.e2e-spec.ts`                                                                         | Done    |
 | INV-3  | Move stock between warehouses                                             | inventory     | `concurrency.e2e-spec.ts`                                                                         | Done    |
@@ -85,8 +85,8 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 | GEN-2  | Check and import records from CSV, with a report                          | imports       | `search-import-pdf.e2e-spec.ts`, `parse-csv.spec.ts`                                              | Done    |
 | DASH-1 | Dashboard suited to the user's role                                       | dashboard     | `reports.e2e-spec.ts`, `roles-permissions.e2e-spec.ts`, `reports-dashboard.test.tsx`              | Done    |
 | NOT-1  | Notifications for approvals, invoices and payments                        | notifications | `notifications.e2e-spec.ts`, `notifications.test.tsx`                                             | Done    |
-| FILE-1 | Upload and download files                                                 | files         | `files-hr.e2e-spec.ts`                                                                            | Partly  |
-| AUD-1  | Record security and business events                                       | all           | `auth-account`, `roles-permissions`, `document-rules`                                             | Partly  |
+| FILE-1 | Upload and download files                                                 | files         | `files-hr.e2e-spec.ts`                                                                            | Done    |
+| AUD-1  | Record security and business events                                       | all           | `auth-account`, `roles-permissions`, `document-rules`, `hr-crm-changes`                           | Partly  |
 
 ## Other requirements
 
@@ -109,12 +109,11 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 - An exported report has at most 10,000 rows as CSV and 1,000 as PDF.
 - PDF files cannot show scripts that the font lacks, such as Devanagari, and have
   no logo.
-- Files can be uploaded for employees in the web app, but downloaded only through
-  the API.
 - In the web app, a sales or purchasing document has one product line. The API
   accepts several.
-- Many records can be created but not edited in the web app, although the API can
-  edit them.
+- In the web app, products, suppliers and most documents can be created but not
+  edited, and HR and CRM records can be edited but not deleted, although the API
+  can do both.
 - Lists have a fixed order. The API filters most of them by status, but the web
   app offers only search.
 - Custom fields are only for customers, products and employees. They cannot be
@@ -124,6 +123,7 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
   which they get. Nothing warns about invoices that become overdue.
 - Low-stock warnings go to the built-in roles ADMIN and INVENTORY_MANAGER, not to
   roles an organization created itself.
-- HR and CRM changes are not in the audit log.
+- Product and supplier changes, renaming the organization and cancelling an order
+  are not in the audit log.
 - Leave limits are fixed in code, and weekends and holidays count as leave days.
 - The default tax rate applies to sales, not to purchasing.

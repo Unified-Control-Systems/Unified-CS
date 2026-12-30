@@ -125,15 +125,19 @@ roles cannot be changed.
 
 ## Human Resources
 
-| Task                                       | Where                                                                                     |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Add an employee                            | Employees tab, **Add Employee**                                                           |
-| See a profile, change branch or department | Employees tab, **View**                                                                   |
-| Attach a document                          | In the profile, **Add Document**                                                          |
-| Add a job title                            | Designations tab, **Add Designation**                                                     |
-| Record attendance                          | Attendance tab, **Record Attendance**. A second entry for the same day replaces the first |
-| Request leave                              | Leave Requests tab, **Submit Leave Request**                                              |
-| Decide on leave                            | Leave Requests tab, **Approve** or **Reject**. You cannot decide on your own              |
+| Task                                | Where                                                                                     |
+| ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| Add an employee                     | Employees tab, **Add Employee**                                                           |
+| See a profile                       | Employees tab, **View**                                                                   |
+| Change details, status or job title | In the profile, **Edit**                                                                  |
+| Change branch or department         | In the profile; it is saved at once                                                       |
+| Attach a document                   | In the profile, **Add Document**                                                          |
+| Get the file of a document          | In the profile, **Download** beside the document                                          |
+| Add a job title                     | Designations tab, **Add Designation**                                                     |
+| Rename or deactivate a job title    | Designations tab, **Edit**. An inactive one is no longer offered                          |
+| Record attendance                   | Attendance tab, **Record Attendance**. A second entry for the same day replaces the first |
+| Request leave                       | Leave Requests tab, **Submit Leave Request**                                              |
+| Decide on leave                     | Leave Requests tab, **Approve** or **Reject**. You cannot decide on your own              |
 
 Yearly leave per employee is 20 annual, 12 sick and 10 casual days. Unpaid leave
 has no limit. All days between start and end count, including weekends.
@@ -148,6 +152,10 @@ has no limit. All days between start and end count, including weekends.
    progress.
 5. On **Interactions & Follow-ups**, log calls and meetings, and schedule tasks.
    Click a follow-up to mark it done.
+
+**Correct a record.** Choose **Edit** beside a lead, customer, contact,
+opportunity or follow-up. Set a customer to inactive if you no longer work with
+them. The button is there only for people who may change CRM records.
 
 ## Inventory
 

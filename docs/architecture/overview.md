@@ -143,7 +143,7 @@ sent, and cancelled until goods arrive.
 - Changes that touch several rows run in one transaction, and lock the document
   first and then its stock rows in a fixed order. Parallel requests therefore
   cannot oversell stock, pay twice or deadlock on each other.
-- Changes to access, stock and documents write their audit entry in the same
+- Changes to access, stock, documents, HR and CRM records write their audit entry in the same
   transaction, so neither exists without the other.
 - Notifications are also written in the transaction of the change they are about.
 - Document numbers are unique per organization but not consecutive, for example
