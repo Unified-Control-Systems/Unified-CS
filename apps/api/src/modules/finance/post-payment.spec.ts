@@ -6,7 +6,12 @@ import { taxInPayment } from './post-payment.js';
 
 describe('taxInPayment', () => {
   it('takes the same share of tax as the invoice has', () => {
-    const invoice = { taxAmount: 18, totalAmount: 118, paidBefore: 0 };
+    const invoice = {
+      taxAmount: 18,
+      totalAmount: 118,
+      paidBefore: 0,
+      taxBefore: 0,
+    };
     expect(taxInPayment(invoice, 59).toNumber()).toBe(9);
     expect(taxInPayment(invoice, 118).toNumber()).toBe(18);
   });
@@ -20,7 +25,7 @@ describe('taxInPayment', () => {
     let sum = new Prisma.Decimal(0);
     for (const part of parts) {
       const share = taxInPayment(
-        { taxAmount: tax, totalAmount: total, paidBefore },
+        { taxAmount: tax, totalAmount: total, paidBefore, taxBefore: sum },
         part,
       );
       expect(share.gte(0) && share.lte(part)).toBe(true);

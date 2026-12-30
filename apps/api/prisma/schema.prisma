@@ -1,6 +1,8 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  // For the numbers of supplier invoices, which a void one gives up.
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -294,19 +296,21 @@ model User {
   createdInteractions Interaction[]  @relation("InteractionCreator")
   assignedFollowUps   FollowUp[]     @relation("FollowUpAssignee")
 
-  stockMovements       StockMovement[]      @relation("StockMovementCreator")
-  stockAdjustments     StockAdjustment[]    @relation("StockAdjuster")
-  stockTransfers       StockTransfer[]      @relation("StockTransferInitiator")
-  quotations           Quotation[]          @relation("QuotationCreator")
-  salesOrders          SalesOrder[]         @relation("SalesOrderCreator")
-  customerPayments     CustomerPayment[]    @relation("CustomerPaymentRecorder")
-  requestedPurchases   PurchaseRequest[]    @relation("PurchaseRequester")
-  approvedPurchases    PurchaseRequest[]    @relation("PurchaseApprover")
-  purchaseOrders       PurchaseOrder[]      @relation("PurchaseOrderCreator")
-  goodsReceipts        GoodsReceipt[]       @relation("GoodsReceiver")
-  supplierPayments     SupplierPayment[]    @relation("SupplierPaymentRecorder")
-  recordedTransactions FinanceTransaction[] @relation("FinanceTransactionRecorder")
-  voidedTransactions   FinanceTransaction[] @relation("FinanceTransactionVoider")
+  stockMovements           StockMovement[]      @relation("StockMovementCreator")
+  stockAdjustments         StockAdjustment[]    @relation("StockAdjuster")
+  stockTransfers           StockTransfer[]      @relation("StockTransferInitiator")
+  quotations               Quotation[]          @relation("QuotationCreator")
+  salesOrders              SalesOrder[]         @relation("SalesOrderCreator")
+  customerPayments         CustomerPayment[]    @relation("CustomerPaymentRecorder")
+  reversedCustomerPayments CustomerPayment[]    @relation("CustomerPaymentReverser")
+  requestedPurchases       PurchaseRequest[]    @relation("PurchaseRequester")
+  approvedPurchases        PurchaseRequest[]    @relation("PurchaseApprover")
+  purchaseOrders           PurchaseOrder[]      @relation("PurchaseOrderCreator")
+  goodsReceipts            GoodsReceipt[]       @relation("GoodsReceiver")
+  supplierPayments         SupplierPayment[]    @relation("SupplierPaymentRecorder")
+  reversedSupplierPayments SupplierPayment[]    @relation("SupplierPaymentReverser")
+  recordedTransactions     FinanceTransaction[] @relation("FinanceTransactionRecorder")
+  voidedTransactions       FinanceTransaction[] @relation("FinanceTransactionVoider")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1287,11 +1291,16 @@ model CustomerPayment {
   paidAt         DateTime      @default(now())
   notes          String?
   recordedById   String?       @db.Uuid
+  /// Set when the payment was a mistake or bounced. It no longer counts then.
+  reversedAt     DateTime?
+  reversedById   String?       @db.Uuid
+  reversalReason String?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   invoice      SalesInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Restrict)
   recordedBy   User?        @relation("CustomerPaymentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  reversedBy   User?        @relation("CustomerPaymentReverser", fields: [reversedById], references: [id], onDelete: SetNull)
 
   financeTransaction FinanceTransaction?
 
@@ -1478,7 +1487,8 @@ model SupplierInvoice {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([organizationId, invoiceNumber])
+  /// A void invoice gives up its number, so that it can be entered again.
+  @@unique([organizationId, invoiceNumber], where: raw("(status <> 'VOID'::\"SupplierInvoiceStatus\")"))
   @@index([organizationId])
   @@index([organizationId, status])
   @@index([supplierId])
@@ -1496,11 +1506,16 @@ model SupplierPayment {
   paidAt            DateTime      @default(now())
   notes             String?
   recordedById      String?       @db.Uuid
+  /// Set when the payment was a mistake or bounced. It no longer counts then.
+  reversedAt        DateTime?
+  reversedById      String?       @db.Uuid
+  reversalReason    String?
 
   organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   supplierInvoice SupplierInvoice @relation(fields: [supplierInvoiceId], references: [id], onDelete: Cascade)
   supplier        Supplier        @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   recordedBy      User?           @relation("SupplierPaymentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  reversedBy      User?           @relation("SupplierPaymentReverser", fields: [reversedById], references: [id], onDelete: SetNull)
 
   financeTransaction FinanceTransaction?
 

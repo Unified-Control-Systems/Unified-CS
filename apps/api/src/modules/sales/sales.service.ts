@@ -22,7 +22,10 @@ import { QueuesService } from '../../common/queues/queues.service.js';
 import { generateDocumentNumber } from '../../common/utils/document-number.js';
 import { createOrganizationFormat } from '../../common/utils/organization-format.js';
 import { listLink } from '../../common/utils/list-link.js';
-import { postPayment } from '../finance/post-payment.js';
+import {
+  postPayment,
+  voidPostedPayment,
+} from '../finance/post-payment.js';
 import { notify } from '../notifications/notify.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
 import { readSettings } from '../organizations/organization-settings.js';
@@ -913,13 +916,15 @@ export class SalesService {
     });
   }
 
-  /** Voids an invoice raised by mistake. One with payments must stand. */
+  /** Voids an invoice raised by mistake. Its payments must be reversed first. */
   async voidInvoice(organizationId: string, userId: string, id: string) {
     return this.prisma.$transaction(async (tx) => {
       await lockTenantRow(tx, 'SalesInvoice', organizationId, id);
       const invoice = await tx.salesInvoice.findFirst({
         where: { id, organizationId },
-        include: { _count: { select: { payments: true } } },
+        include: {
+          _count: { select: { payments: { where: { reversedAt: null } } } },
+        },
       });
       if (!invoice) throw new NotFoundException('Sales invoice not found');
       if (invoice.status === SalesInvoiceStatus.VOID) {
@@ -927,7 +932,7 @@ export class SalesService {
       }
       if (invoice._count.payments > 0) {
         throw new ConflictException(
-          'An invoice with recorded payments cannot be voided',
+          'An invoice with recorded payments cannot be voided. Reverse them first',
         );
       }
 
@@ -977,7 +982,7 @@ export class SalesService {
 
       const amount = roundMoney(dto.amount);
       const recorded = await tx.customerPayment.aggregate({
-        where: { invoiceId: invoice.id, organizationId },
+        where: { invoiceId: invoice.id, organizationId, reversedAt: null },
         _sum: { amount: true },
       });
       const currentPaid = Number(recorded._sum.amount ?? 0);
@@ -1071,6 +1076,106 @@ export class SalesService {
     );
 
     return result;
+  }
+
+  /**
+   * Takes back a payment that was a mistake or bounced. It stays on record, but
+   * the invoice is open for its amount again and Finance no longer counts it.
+   */
+  async reversePayment(
+    organizationId: string,
+    userId: string,
+    id: string,
+    reason: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const found = await tx.customerPayment.findFirst({
+        where: { id, organizationId },
+        select: { invoiceId: true },
+      });
+      if (!found) throw new NotFoundException('Payment not found');
+
+      // Payments change only while their invoice is locked.
+      await lockTenantRow(
+        tx,
+        'SalesInvoice',
+        organizationId,
+        found.invoiceId,
+      );
+      const payment = await tx.customerPayment.findFirstOrThrow({
+        where: { id, organizationId },
+        include: { invoice: true, customer: { select: { name: true } } },
+      });
+      if (payment.reversedAt) {
+        throw new ConflictException('This payment is already reversed');
+      }
+      const invoice = payment.invoice;
+
+      const reversed = await tx.customerPayment.update({
+        where: { id },
+        data: {
+          reversedAt: new Date(),
+          reversedById: userId,
+          reversalReason: reason,
+        },
+      });
+      await voidPostedPayment(
+        tx,
+        { customerPaymentId: id },
+        organizationId,
+        userId,
+        `Payment reversed: ${reason}`,
+      );
+
+      const remaining = await tx.customerPayment.aggregate({
+        where: { invoiceId: invoice.id, organizationId, reversedAt: null },
+        _sum: { amount: true },
+      });
+      const paidAmount = Number(remaining._sum.amount ?? 0);
+      const updatedInvoice = await tx.salesInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          paidAmount,
+          status:
+            paidAmount > 0
+              ? SalesInvoiceStatus.PARTIALLY_PAID
+              : SalesInvoiceStatus.ISSUED,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'CUSTOMER_PAYMENT_REVERSED',
+          entity: 'CustomerPayment',
+          entityId: id,
+          metadata: {
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber,
+            paymentNumber: payment.paymentNumber,
+            amount: Number(payment.amount),
+            reason,
+          },
+        },
+      });
+
+      const { regional } = await readSettings(tx, organizationId);
+      const { money } = createOrganizationFormat(regional);
+      await notify(
+        tx,
+        organizationId,
+        { permission: 'sales.invoice', except: [userId] },
+        {
+          type: 'WARNING',
+          title: 'Payment reversed',
+          message: `${money(Number(payment.amount))} from ${payment.customer.name} for ${invoice.invoiceNumber} was reversed. ${money(roundMoney(Number(invoice.totalAmount) - paidAmount))} is still open.`,
+          link: listLink('sales', 'invoices', invoice.invoiceNumber),
+        },
+      );
+
+      return { payment: reversed, invoice: updatedInvoice };
+    });
   }
 
   async findAllPayments(organizationId: string, query: ListDto) {

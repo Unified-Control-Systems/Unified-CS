@@ -30,6 +30,7 @@ import {
   ListSalesOrdersDto,
   ListSalesInvoicesDto,
 } from './dto/sales.dto.js';
+import { ReversePaymentDto } from '../finance/dto/reverse-payment.dto.js';
 import { SalesService } from './sales.service.js';
 
 interface AuthenticatedRequest extends Request {
@@ -199,6 +200,21 @@ export class SalesController {
       req.user.sub,
       id,
       dto,
+    );
+  }
+
+  @Post('payments/:id/reverse')
+  @RequirePermissions('sales.invoice')
+  reversePayment(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ReversePaymentDto,
+  ) {
+    return this.salesService.reversePayment(
+      req.user.organizationId,
+      req.user.sub,
+      id,
+      dto.reason,
     );
   }
 

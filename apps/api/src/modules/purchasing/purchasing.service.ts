@@ -23,7 +23,10 @@ import { QueuesService } from '../../common/queues/queues.service.js';
 import { generateDocumentNumber } from '../../common/utils/document-number.js';
 import { createOrganizationFormat } from '../../common/utils/organization-format.js';
 import { listLink } from '../../common/utils/list-link.js';
-import { postPayment } from '../finance/post-payment.js';
+import {
+  postPayment,
+  voidPostedPayment,
+} from '../finance/post-payment.js';
 import { notify } from '../notifications/notify.js';
 import { readSettings } from '../organizations/organization-settings.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
@@ -820,9 +823,12 @@ export class PurchasingService {
         dto.invoiceNumber?.trim().toUpperCase() ||
         generateDocumentNumber('SINV');
 
-      const duplicate = await tx.supplierInvoice.findUnique({
+      const duplicate = await tx.supplierInvoice.findFirst({
+        // A void bill gives up its number, so that it can be entered again.
         where: {
-          organizationId_invoiceNumber: { organizationId, invoiceNumber },
+          organizationId,
+          invoiceNumber,
+          status: { not: SupplierInvoiceStatus.VOID },
         },
       });
       if (duplicate) {
@@ -888,6 +894,47 @@ export class PurchasingService {
     });
   }
 
+  /** Voids a bill entered by mistake. Its payments must be reversed first. */
+  async voidInvoice(organizationId: string, userId: string, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockTenantRow(tx, 'SupplierInvoice', organizationId, id);
+      const invoice = await tx.supplierInvoice.findFirst({
+        where: { id, organizationId },
+        include: {
+          _count: { select: { payments: { where: { reversedAt: null } } } },
+        },
+      });
+      if (!invoice) throw new NotFoundException('Supplier invoice not found');
+      if (invoice.status === SupplierInvoiceStatus.VOID) {
+        throw new BadRequestException('Supplier invoice is already void');
+      }
+      if (invoice._count.payments > 0) {
+        throw new ConflictException(
+          'A supplier invoice with recorded payments cannot be voided. Reverse them first',
+        );
+      }
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SUPPLIER_INVOICE_VOIDED',
+          entity: 'SupplierInvoice',
+          entityId: id,
+          metadata: {
+            invoiceNumber: invoice.invoiceNumber,
+            totalAmount: Number(invoice.totalAmount),
+          },
+        },
+      });
+
+      return tx.supplierInvoice.update({
+        where: { id },
+        data: { status: SupplierInvoiceStatus.VOID },
+      });
+    });
+  }
+
   async recordPayment(
     organizationId: string,
     userId: string,
@@ -913,7 +960,7 @@ export class PurchasingService {
 
       const amount = roundMoney(dto.amount);
       const recorded = await tx.supplierPayment.aggregate({
-        where: { supplierInvoiceId: invoice.id, organizationId },
+        where: { supplierInvoiceId: invoice.id, organizationId, reversedAt: null },
         _sum: { amount: true },
       });
       const currentPaid = Number(recorded._sum.amount ?? 0);
@@ -1003,6 +1050,106 @@ export class PurchasingService {
     );
 
     return result;
+  }
+
+  /**
+   * Takes back a payment that was a mistake or bounced. It stays on record, but
+   * the invoice is open for its amount again and Finance no longer counts it.
+   */
+  async reversePayment(
+    organizationId: string,
+    userId: string,
+    id: string,
+    reason: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const found = await tx.supplierPayment.findFirst({
+        where: { id, organizationId },
+        select: { supplierInvoiceId: true },
+      });
+      if (!found) throw new NotFoundException('Payment not found');
+
+      // Payments change only while their invoice is locked.
+      await lockTenantRow(
+        tx,
+        'SupplierInvoice',
+        organizationId,
+        found.supplierInvoiceId,
+      );
+      const payment = await tx.supplierPayment.findFirstOrThrow({
+        where: { id, organizationId },
+        include: { supplierInvoice: true, supplier: { select: { name: true } } },
+      });
+      if (payment.reversedAt) {
+        throw new ConflictException('This payment is already reversed');
+      }
+      const invoice = payment.supplierInvoice;
+
+      const reversed = await tx.supplierPayment.update({
+        where: { id },
+        data: {
+          reversedAt: new Date(),
+          reversedById: userId,
+          reversalReason: reason,
+        },
+      });
+      await voidPostedPayment(
+        tx,
+        { supplierPaymentId: id },
+        organizationId,
+        userId,
+        `Payment reversed: ${reason}`,
+      );
+
+      const remaining = await tx.supplierPayment.aggregate({
+        where: { supplierInvoiceId: invoice.id, organizationId, reversedAt: null },
+        _sum: { amount: true },
+      });
+      const paidAmount = Number(remaining._sum.amount ?? 0);
+      const updatedInvoice = await tx.supplierInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          paidAmount,
+          status:
+            paidAmount > 0
+              ? SupplierInvoiceStatus.PARTIALLY_PAID
+              : SupplierInvoiceStatus.PENDING,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SUPPLIER_PAYMENT_REVERSED',
+          entity: 'SupplierPayment',
+          entityId: id,
+          metadata: {
+            supplierInvoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber,
+            paymentNumber: payment.paymentNumber,
+            amount: Number(payment.amount),
+            reason,
+          },
+        },
+      });
+
+      const { regional } = await readSettings(tx, organizationId);
+      const { money } = createOrganizationFormat(regional);
+      await notify(
+        tx,
+        organizationId,
+        { permission: 'purchasing.create', except: [userId] },
+        {
+          type: 'WARNING',
+          title: 'Supplier payment reversed',
+          message: `${money(Number(payment.amount))} to ${payment.supplier.name} for ${invoice.invoiceNumber} was reversed. ${money(roundMoney(Number(invoice.totalAmount) - paidAmount))} is still open.`,
+          link: listLink('purchasing', 'invoices', invoice.invoiceNumber),
+        },
+      );
+
+      return { payment: reversed, invoice: updatedInvoice };
+    });
   }
 
   async findAllPayments(organizationId: string, query: ListDto) {

@@ -29,6 +29,7 @@ import {
   ListPurchaseOrdersDto,
   ListSupplierInvoicesDto,
 } from './dto/purchasing.dto.js';
+import { ReversePaymentDto } from '../finance/dto/reverse-payment.dto.js';
 import { PurchasingService } from './purchasing.service.js';
 
 interface AuthenticatedRequest extends Request {
@@ -205,6 +206,34 @@ export class PurchasingController {
       req.user.sub,
       id,
       dto,
+    );
+  }
+
+  @Post('invoices/:id/void')
+  @RequirePermissions('purchasing.create')
+  voidInvoice(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.purchasingService.voidInvoice(
+      req.user.organizationId,
+      req.user.sub,
+      id,
+    );
+  }
+
+  @Post('payments/:id/reverse')
+  @RequirePermissions('purchasing.create')
+  reversePayment(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ReversePaymentDto,
+  ) {
+    return this.purchasingService.reversePayment(
+      req.user.organizationId,
+      req.user.sub,
+      id,
+      dto.reason,
     );
   }
 
