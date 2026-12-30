@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -13,12 +13,16 @@ import {
 } from "lucide-react";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { PagedSection } from "@/components/paged-section";
+import { RecordSelect } from "@/components/record-select";
 import {
   erpFetch,
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
 import { useOrganizationFormat } from "@/lib/organization-config";
+import { useErpData } from "@/lib/use-erp-data";
+import { usePagedList, type Page } from "@/lib/use-paged-list";
 
 interface Category {
   id: string;
@@ -89,10 +93,23 @@ interface StockTransfer {
   status: string;
   fromWarehouse: { id: string; code: string; name: string };
   toWarehouse: { id: string; code: string; name: string };
-  items: { id: string; quantity: number; product: { sku: string; name: string } }[];
+  items: {
+    id: string;
+    quantity: number;
+    product: { sku: string; name: string };
+  }[];
 }
 
 type TabKey = "catalog" | "stock" | "operations" | "suppliers";
+
+async function fetchAll() {
+  const [shell, categories, warehouses] = await Promise.all([
+    loadShellSession(),
+    erpFetch<Category[]>("inventory/categories"),
+    erpFetch<Warehouse[]>("inventory/warehouses"),
+  ]);
+  return { shell, categories, warehouses };
+}
 
 export default function InventoryPage() {
   const [session, setSession] = useState<ShellSession>({});
@@ -100,15 +117,37 @@ export default function InventoryPage() {
   const [tab, setTab] = useState<TabKey>("catalog");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // A new version loads what is on the screen again.
+  const [version, setVersion] = useState(0);
+  const reload = () => setVersion((prev) => prev + 1);
+
+  const products = usePagedList<Product>(
+    tab === "catalog" ? "inventory/products" : null,
+    version,
+  );
+  const suppliers = usePagedList<Supplier>(
+    tab === "suppliers" ? "inventory/suppliers" : null,
+    version,
+  );
+  const stocks = usePagedList<StockLevel>(
+    tab === "stock" ? "inventory/stock" : null,
+    version,
+  );
+  const movements = usePagedList<StockMovement>(
+    tab === "suppliers" ? "inventory/movements" : null,
+    version,
+  );
+  const transfers = usePagedList<StockTransfer>(
+    tab === "operations" ? "inventory/transfers" : null,
+    version,
+  );
+  const { data: lowStock } = useErpData<Page<StockLevel>>(
+    "inventory/alerts/low-stock?pageSize=3",
+    version,
+  );
 
   const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [stocks, setStocks] = useState<StockLevel[]>([]);
-  const [lowStockAlerts, setLowStockAlerts] = useState<StockLevel[]>([]);
-  const [movements, setMovements] = useState<StockMovement[]>([]);
-  const [transfers, setTransfers] = useState<StockTransfer[]>([]);
 
   const [catForm, setCatForm] = useState({ name: "", code: "" });
   const [prodForm, setProdForm] = useState({
@@ -147,77 +186,14 @@ export default function InventoryPage() {
     notes: "",
   });
 
-  const fetchAll = useCallback(async () => {
-    const [
-      shell,
-      catList,
-      prodList,
-      whList,
-      supList,
-      stockList,
-      alertList,
-      movList,
-      trfList,
-    ] = await Promise.all([
-      loadShellSession(),
-      erpFetch<Category[]>("inventory/categories"),
-      erpFetch<Product[]>("inventory/products"),
-      erpFetch<Warehouse[]>("inventory/warehouses"),
-      erpFetch<Supplier[]>("inventory/suppliers"),
-      erpFetch<StockLevel[]>("inventory/stock"),
-      erpFetch<StockLevel[]>("inventory/alerts/low-stock"),
-      erpFetch<StockMovement[]>("inventory/movements"),
-      erpFetch<StockTransfer[]>("inventory/transfers"),
-    ]);
-
-    return {
-      shell,
-      catList,
-      prodList,
-      whList,
-      supList,
-      stockList,
-      alertList,
-      movList,
-      trfList,
-    };
-  }, []);
-
-  const loadAll = useCallback(async () => {
-    try {
-      const data = await fetchAll();
-      setSession(data.shell);
-      setCategories(data.catList);
-      setProducts(data.prodList);
-      setWarehouses(data.whList);
-      setSuppliers(data.supList);
-      setStocks(data.stockList);
-      setLowStockAlerts(data.alertList);
-      setMovements(data.movList);
-      setTransfers(data.trfList);
-      setError(null);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load inventory data",
-      );
-    }
-  }, [fetchAll]);
-
   useEffect(() => {
     let active = true;
     fetchAll()
       .then((data) => {
         if (!active) return;
         setSession(data.shell);
-        setCategories(data.catList);
-        setProducts(data.prodList);
-        setWarehouses(data.whList);
-        setSuppliers(data.supList);
-        setStocks(data.stockList);
-        setLowStockAlerts(data.alertList);
-        setMovements(data.movList);
-        setTransfers(data.trfList);
-        setError(null);
+        setCategories(data.categories);
+        setWarehouses(data.warehouses);
       })
       .catch((err) => {
         if (!active) return;
@@ -231,7 +207,7 @@ export default function InventoryPage() {
     return () => {
       active = false;
     };
-  }, [fetchAll]);
+  }, [version]);
 
   async function handleCreateCategory(e: React.FormEvent) {
     e.preventDefault();
@@ -242,9 +218,11 @@ export default function InventoryPage() {
         body: JSON.stringify(catForm),
       });
       setCatForm({ name: "", code: "" });
-      await loadAll();
+      reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create category");
+      setError(
+        err instanceof Error ? err.message : "Failed to create category",
+      );
     }
   }
 
@@ -271,7 +249,7 @@ export default function InventoryPage() {
         sellingPrice: "",
         reorderLevel: "5",
       });
-      await loadAll();
+      reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create product");
     }
@@ -291,7 +269,7 @@ export default function InventoryPage() {
         }),
       });
       setWhForm({ name: "", code: "", city: "", isDefault: false });
-      await loadAll();
+      reload();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to create warehouse",
@@ -318,9 +296,11 @@ export default function InventoryPage() {
         email: "",
         paymentTerms: "Net 30",
       });
-      await loadAll();
+      reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create supplier");
+      setError(
+        err instanceof Error ? err.message : "Failed to create supplier",
+      );
     }
   }
 
@@ -339,11 +319,9 @@ export default function InventoryPage() {
         }),
       });
       setAdjForm((prev) => ({ ...prev, notes: "" }));
-      await loadAll();
+      reload();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to adjust stock",
-      );
+      setError(err instanceof Error ? err.message : "Failed to adjust stock");
     }
   }
 
@@ -366,9 +344,11 @@ export default function InventoryPage() {
         }),
       });
       setTrfForm((prev) => ({ ...prev, notes: "" }));
-      await loadAll();
+      reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create transfer");
+      setError(
+        err instanceof Error ? err.message : "Failed to create transfer",
+      );
     }
   }
 
@@ -376,7 +356,7 @@ export default function InventoryPage() {
     setError(null);
     try {
       await erpFetch(`inventory/transfers/${id}/complete`, { method: "POST" });
-      await loadAll();
+      reload();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to complete transfer",
@@ -428,14 +408,13 @@ export default function InventoryPage() {
           </div>
         </div>
 
-        {lowStockAlerts.length > 0 && (
+        {lowStock && lowStock.total > 0 && (
           <div className="flex items-center gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
             <AlertTriangle size={18} />
             <span>
-              <strong>{lowStockAlerts.length}</strong> stock item(s) at or below
+              <strong>{lowStock.total}</strong> stock item(s) at or below
               reorder level:{" "}
-              {lowStockAlerts
-                .slice(0, 3)
+              {lowStock.items
                 .map((a) => `${a.product.sku} (${a.quantityAvailable} avail)`)
                 .join(", ")}
             </span>
@@ -459,50 +438,52 @@ export default function InventoryPage() {
                 <div className="panel p-5 lg:col-span-2 space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="flex items-center gap-2 text-base font-semibold">
-                      <Boxes size={16} /> Products ({products.length})
+                      <Boxes size={16} /> Products ({products.total})
                     </h2>
                     <span className="text-xs opacity-65">
                       {categories.length} categories
                     </span>
                   </div>
                   <div className="space-y-2">
-                    {products.map((prod) => {
-                      const onHand = (prod.stocks ?? []).reduce(
-                        (sum, s) => sum + s.quantityOnHand,
-                        0,
-                      );
-                      const reserved = (prod.stocks ?? []).reduce(
-                        (sum, s) => sum + s.quantityReserved,
-                        0,
-                      );
-                      return (
-                        <div
-                          key={prod.id}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
-                        >
-                          <div>
-                            <div className="font-medium">
-                              {prod.name}{" "}
-                              <span className="opacity-60">· {prod.sku}</span>
+                    <PagedSection list={products} name="products">
+                      {products.items.map((prod) => {
+                        const onHand = (prod.stocks ?? []).reduce(
+                          (sum, s) => sum + s.quantityOnHand,
+                          0,
+                        );
+                        const reserved = (prod.stocks ?? []).reduce(
+                          (sum, s) => sum + s.quantityReserved,
+                          0,
+                        );
+                        return (
+                          <div
+                            key={prod.id}
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
+                          >
+                            <div>
+                              <div className="font-medium">
+                                {prod.name}{" "}
+                                <span className="opacity-60">· {prod.sku}</span>
+                              </div>
+                              <div className="text-xs opacity-70">
+                                {prod.category?.name ?? "Uncategorized"} · Cost{" "}
+                                {money(prod.costPrice)} · Price{" "}
+                                {money(prod.sellingPrice)}
+                              </div>
                             </div>
-                            <div className="text-xs opacity-70">
-                              {prod.category?.name ?? "Uncategorized"} · Cost{" "}
-                              {money(prod.costPrice)} · Price{" "}
-                              {money(prod.sellingPrice)}
+                            <div className="text-right text-xs">
+                              <div className="font-semibold">
+                                On Hand: {onHand} {prod.unitOfMeasure}
+                              </div>
+                              <div className="opacity-70">
+                                Reserved: {reserved} · Reorder ≤{" "}
+                                {prod.reorderLevel}
+                              </div>
                             </div>
                           </div>
-                          <div className="text-right text-xs">
-                            <div className="font-semibold">
-                              On Hand: {onHand} {prod.unitOfMeasure}
-                            </div>
-                            <div className="opacity-70">
-                              Reserved: {reserved} · Reorder ≤{" "}
-                              {prod.reorderLevel}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </PagedSection>
                   </div>
                 </div>
 
@@ -554,7 +535,10 @@ export default function InventoryPage() {
                         placeholder="Cost price"
                         value={prodForm.costPrice}
                         onChange={(e) =>
-                          setProdForm({ ...prodForm, costPrice: e.target.value })
+                          setProdForm({
+                            ...prodForm,
+                            costPrice: e.target.value,
+                          })
                         }
                         className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
                       />
@@ -634,43 +618,46 @@ export default function InventoryPage() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <div className="panel p-5 lg:col-span-2 space-y-3">
                   <h2 className="text-base font-semibold">
-                    Stock Levels ({stocks.length})
+                    Stock Levels ({stocks.total})
                   </h2>
-                  {stocks.map((row) => (
-                    <div
-                      key={row.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
-                    >
-                      <div>
-                        <div className="font-medium">
-                          {row.product.name}{" "}
-                          <span className="opacity-60">
-                            · {row.product.sku}
-                          </span>
-                        </div>
-                        <div className="text-xs opacity-70">
-                          Warehouse: {row.warehouse.name} ({row.warehouse.code})
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 text-xs">
-                        {row.isLowStock && (
-                          <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-medium text-amber-600 dark:text-amber-300">
-                            LOW STOCK
-                          </span>
-                        )}
-                        <div className="text-right">
-                          <div className="font-semibold">
-                            Avail: {row.quantityAvailable}{" "}
-                            {row.product.unitOfMeasure}
+                  <PagedSection list={stocks} name="stock levels">
+                    {stocks.items.map((row) => (
+                      <div
+                        key={row.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
+                      >
+                        <div>
+                          <div className="font-medium">
+                            {row.product.name}{" "}
+                            <span className="opacity-60">
+                              · {row.product.sku}
+                            </span>
                           </div>
-                          <div className="opacity-70">
-                            On Hand: {row.quantityOnHand} · Reserved:{" "}
-                            {row.quantityReserved}
+                          <div className="text-xs opacity-70">
+                            Warehouse: {row.warehouse.name} (
+                            {row.warehouse.code})
                           </div>
                         </div>
+                        <div className="flex items-center gap-3 text-xs">
+                          {row.isLowStock && (
+                            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-medium text-amber-600 dark:text-amber-300">
+                              LOW STOCK
+                            </span>
+                          )}
+                          <div className="text-right">
+                            <div className="font-semibold">
+                              Avail: {row.quantityAvailable}{" "}
+                              {row.product.unitOfMeasure}
+                            </div>
+                            <div className="opacity-70">
+                              On Hand: {row.quantityOnHand} · Reserved:{" "}
+                              {row.quantityReserved}
+                            </div>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </PagedSection>
                 </div>
 
                 <div className="space-y-6">
@@ -774,21 +761,18 @@ export default function InventoryPage() {
                       </option>
                     ))}
                   </select>
-                  <select
+                  <RecordSelect<Product>
                     required
+                    path="inventory/products"
+                    label="product"
+                    placeholder="Select product"
                     value={adjForm.productId}
-                    onChange={(e) =>
-                      setAdjForm({ ...adjForm, productId: e.target.value })
+                    onChange={(productId) =>
+                      setAdjForm({ ...adjForm, productId })
                     }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                  >
-                    <option value="">Select product</option>
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.sku})
-                      </option>
-                    ))}
-                  </select>
+                    describe={({ name, sku }) => `${name} (${sku})`}
+                    refreshKey={version}
+                  />
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       required
@@ -880,21 +864,20 @@ export default function InventoryPage() {
                       </select>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
-                      <select
-                        required
-                        value={trfForm.productId}
-                        onChange={(e) =>
-                          setTrfForm({ ...trfForm, productId: e.target.value })
-                        }
-                        className="col-span-2 w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                      >
-                        <option value="">Select product</option>
-                        {products.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} ({p.sku})
-                          </option>
-                        ))}
-                      </select>
+                      <div className="col-span-2">
+                        <RecordSelect<Product>
+                          required
+                          path="inventory/products"
+                          label="product"
+                          placeholder="Select product"
+                          value={trfForm.productId}
+                          onChange={(productId) =>
+                            setTrfForm({ ...trfForm, productId })
+                          }
+                          describe={({ name, sku }) => `${name} (${sku})`}
+                          refreshKey={version}
+                        />
+                      </div>
                       <input
                         required
                         type="number"
@@ -916,40 +899,44 @@ export default function InventoryPage() {
 
                   <div className="panel p-5 space-y-2">
                     <h2 className="text-base font-semibold">
-                      Transfers ({transfers.length})
+                      Transfers ({transfers.total})
                     </h2>
-                    {transfers.map((trf) => (
-                      <div
-                        key={trf.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-black/10 dark:border-white/10 p-3 text-sm"
-                      >
-                        <div>
-                          <div className="font-medium">
-                            {trf.transferNumber} · {trf.fromWarehouse.code} →{" "}
-                            {trf.toWarehouse.code}
+                    <PagedSection list={transfers} name="transfers">
+                      {transfers.items.map((trf) => (
+                        <div
+                          key={trf.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-black/10 dark:border-white/10 p-3 text-sm"
+                        >
+                          <div>
+                            <div className="font-medium">
+                              {trf.transferNumber} · {trf.fromWarehouse.code} →{" "}
+                              {trf.toWarehouse.code}
+                            </div>
+                            <div className="text-xs opacity-70">
+                              {trf.items
+                                .map((i) => `${i.product.sku} x${i.quantity}`)
+                                .join(", ")}
+                            </div>
                           </div>
-                          <div className="text-xs opacity-70">
-                            {trf.items
-                              .map((i) => `${i.product.sku} x${i.quantity}`)
-                              .join(", ")}
+                          <div className="flex items-center gap-2">
+                            <span className="rounded-full bg-blue-500/10 px-2 py-0.5 text-xs">
+                              {trf.status}
+                            </span>
+                            {trf.status === "IN_TRANSIT" && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCompleteTransfer(trf.id)
+                                }
+                                className="rounded-md bg-foreground px-2.5 py-1 text-xs text-background"
+                              >
+                                Complete
+                              </button>
+                            )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span className="rounded-full bg-blue-500/10 px-2 py-0.5 text-xs">
-                            {trf.status}
-                          </span>
-                          {trf.status === "IN_TRANSIT" && (
-                            <button
-                              type="button"
-                              onClick={() => void handleCompleteTransfer(trf.id)}
-                              className="rounded-md bg-foreground px-2.5 py-1 text-xs text-background"
-                            >
-                              Complete
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                      ))}
+                    </PagedSection>
                   </div>
                 </div>
               </div>
@@ -960,63 +947,67 @@ export default function InventoryPage() {
                 <div className="panel p-5 lg:col-span-2 space-y-4">
                   <h2 className="flex items-center gap-2 text-base font-semibold">
                     <History size={16} /> Stock Movement Ledger (
-                    {movements.length})
+                    {movements.total})
                   </h2>
-                  <div className="space-y-2 max-h-[420px] overflow-y-auto">
-                    {movements.map((mov) => (
-                      <div
-                        key={mov.id}
-                        className="flex items-center justify-between rounded-lg border border-black/10 dark:border-white/10 px-3 py-2 text-xs"
-                      >
-                        <div>
-                          <div className="font-medium">
-                            {mov.product.sku} · {mov.type} (
-                            {mov.warehouse.code})
+                  <div className="space-y-2">
+                    <PagedSection list={movements} name="movements">
+                      {movements.items.map((mov) => (
+                        <div
+                          key={mov.id}
+                          className="flex items-center justify-between rounded-lg border border-black/10 dark:border-white/10 px-3 py-2 text-xs"
+                        >
+                          <div>
+                            <div className="font-medium">
+                              {mov.product.sku} · {mov.type} (
+                              {mov.warehouse.code})
+                            </div>
+                            <div className="opacity-70">
+                              {mov.notes ?? mov.referenceType}
+                            </div>
                           </div>
-                          <div className="opacity-70">
-                            {mov.notes ?? mov.referenceType}
+                          <div className="text-right font-mono">
+                            <div
+                              className={
+                                mov.quantityDelta >= 0
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-rose-600 dark:text-rose-400"
+                              }
+                            >
+                              {mov.quantityDelta > 0
+                                ? `+${mov.quantityDelta}`
+                                : mov.quantityDelta}
+                            </div>
+                            <div className="opacity-65">
+                              Bal: {mov.balanceAfter}
+                            </div>
                           </div>
                         </div>
-                        <div className="text-right font-mono">
-                          <div
-                            className={
-                              mov.quantityDelta >= 0
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-rose-600 dark:text-rose-400"
-                            }
-                          >
-                            {mov.quantityDelta > 0
-                              ? `+${mov.quantityDelta}`
-                              : mov.quantityDelta}
-                          </div>
-                          <div className="opacity-65">
-                            Bal: {mov.balanceAfter}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                      ))}
+                    </PagedSection>
                   </div>
                 </div>
 
                 <div className="space-y-6">
                   <div className="panel p-5 space-y-2">
                     <h2 className="text-base font-semibold">
-                      Suppliers ({suppliers.length})
+                      Suppliers ({suppliers.total})
                     </h2>
-                    {suppliers.map((sup) => (
-                      <div
-                        key={sup.id}
-                        className="rounded-lg border border-black/10 dark:border-white/10 p-3 text-sm"
-                      >
-                        <div className="font-medium">
-                          {sup.name} ({sup.code})
+                    <PagedSection list={suppliers} name="suppliers">
+                      {suppliers.items.map((sup) => (
+                        <div
+                          key={sup.id}
+                          className="rounded-lg border border-black/10 dark:border-white/10 p-3 text-sm"
+                        >
+                          <div className="font-medium">
+                            {sup.name} ({sup.code})
+                          </div>
+                          <div className="text-xs opacity-70">
+                            {sup.email ?? "No email"} ·{" "}
+                            {sup.paymentTerms ?? "Standard"}
+                          </div>
                         </div>
-                        <div className="text-xs opacity-70">
-                          {sup.email ?? "No email"} ·{" "}
-                          {sup.paymentTerms ?? "Standard"}
-                        </div>
-                      </div>
-                    ))}
+                      ))}
+                    </PagedSection>
                   </div>
 
                   <form

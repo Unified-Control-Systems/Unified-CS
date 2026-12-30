@@ -5,8 +5,26 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mockErpFetch = vi.fn();
 const mockLoadShellSession = vi.fn();
 
+const UNPAGED = [
+  'hr/designations',
+  'inventory/categories',
+  'inventory/warehouses',
+];
+
+/** Lists that come in pages; the mocks below only give their entries. */
 vi.mock('@/lib/erp-client', () => ({
-  erpFetch: (...args: unknown[]) => mockErpFetch(...args),
+  erpFetch: async (request: string, ...rest: unknown[]) => {
+    const [path] = request.split('?');
+    const answer = await mockErpFetch(path, ...rest);
+    if (!Array.isArray(answer) || UNPAGED.includes(path)) return answer;
+    return {
+      items: answer,
+      total: answer.length,
+      page: 1,
+      pageSize: 20,
+      totalPages: 1,
+    };
+  },
   loadShellSession: () => mockLoadShellSession(),
 }));
 
@@ -73,10 +91,10 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
     render(<EmployeesPage />);
 
     expect(await screen.findByText('Human Resources')).toBeInTheDocument();
-    expect(screen.getByText('EMP-001')).toBeInTheDocument();
+    expect(await screen.findByText('EMP-001')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Leave Requests/i }));
-    expect(screen.getByText(/Family event/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Family event/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Approve/i })).toBeInTheDocument();
   });
 
@@ -103,7 +121,7 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
     expect(
       await screen.findByText('Customer Relationship Management'),
     ).toBeInTheDocument();
-    expect(screen.getByText('Vikram Mehta')).toBeInTheDocument();
+    expect(await screen.findByText('Vikram Mehta')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Convert/i }));
     await waitFor(() => {
@@ -157,9 +175,9 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
     expect(
       await screen.findByText(/Inventory & Warehouses/i),
     ).toBeInTheDocument();
-    expect(screen.getByText('Wireless Barcode Scanner')).toBeInTheDocument();
+    expect(await screen.findByText('Wireless Barcode Scanner')).toBeInTheDocument();
     expect(
-      screen.getByText(/stock item\(s\) at or below reorder level/i),
+      await screen.findByText(/stock item\(s\) at or below reorder level/i),
     ).toBeInTheDocument();
   });
 
@@ -198,7 +216,7 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
       await screen.findByText(/Sales & Order Fulfillment/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/SO-1001 · Apex Manufacturing/i),
+      await screen.findByText(/SO-1001 · Apex Manufacturing/i),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Confirm & Reserve/i }));
@@ -248,7 +266,7 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
       await screen.findByText(/Purchasing & Procurement/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/PO-2001 · Bharat Industrial/i),
+      await screen.findByText(/PO-2001 · Bharat Industrial/i),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Receive Goods/i }));
@@ -321,7 +339,7 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
       ).toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: /Invoices/ }));
-      await user.click(screen.getByRole('button', { name: 'Void' }));
+      await user.click(await screen.findByRole('button', { name: 'Void' }));
       expect(confirm).toHaveBeenCalled();
       expect(mockErpFetch).toHaveBeenCalledWith('sales/invoices/i-1/void', {
         method: 'POST',

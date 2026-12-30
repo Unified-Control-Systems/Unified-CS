@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Check,
   ClipboardList,
@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { PagedSection } from "@/components/paged-section";
+import { RecordSelect } from "@/components/record-select";
 import {
   erpFetch,
   loadShellSession,
@@ -19,6 +21,7 @@ import {
 } from "@/lib/erp-client";
 import { useOrganizationFormat } from "@/lib/organization-config";
 import { fetchOwnPermissions } from "@/lib/permissions";
+import { usePagedList } from "@/lib/use-paged-list";
 
 interface Supplier {
   id: string;
@@ -91,21 +94,48 @@ interface SupplierInvoice {
 
 type TabKey = "requests" | "orders" | "receipts" | "invoices";
 
+async function fetchAll() {
+  // Warehouses only fill the forms for new documents. Some roles, such as
+  // accountants, may not read them.
+  const permissions = await fetchOwnPermissions();
+  const [shell, warehouses] = await Promise.all([
+    loadShellSession(),
+    permissions.includes("inventory.read")
+      ? erpFetch<Warehouse[]>("inventory/warehouses")
+      : [],
+  ]);
+  return { permissions, shell, warehouses };
+}
+
 export default function PurchasingPage() {
   const [session, setSession] = useState<ShellSession>({});
   const { date, money } = useOrganizationFormat();
   const [tab, setTab] = useState<TabKey>("orders");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // A new version loads what is on the screen again.
+  const [version, setVersion] = useState(0);
+  const reload = () => setVersion((prev) => prev + 1);
+
+  const requests = usePagedList<PurchaseRequest>(
+    tab === "requests" ? "purchasing/requests" : null,
+    version,
+  );
+  const orders = usePagedList<PurchaseOrder>(
+    tab === "orders" ? "purchasing/orders" : null,
+    version,
+  );
+  const receipts = usePagedList<GoodsReceipt>(
+    tab === "receipts" ? "purchasing/receipts" : null,
+    version,
+  );
+  const invoices = usePagedList<SupplierInvoice>(
+    tab === "invoices" ? "purchasing/invoices" : null,
+    version,
+  );
 
   const [permissions, setPermissions] = useState<string[]>([]);
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [requests, setRequests] = useState<PurchaseRequest[]>([]);
-  const [orders, setOrders] = useState<PurchaseOrder[]>([]);
-  const [receipts, setReceipts] = useState<GoodsReceipt[]>([]);
-  const [invoices, setInvoices] = useState<SupplierInvoice[]>([]);
 
   const [prForm, setPrForm] = useState({
     productId: "",
@@ -124,72 +154,14 @@ export default function PurchasingPage() {
     {},
   );
 
-  const fetchAll = useCallback(async () => {
-    // Suppliers, warehouses and products only fill the forms for new
-    // documents. Some roles, such as accountants, may not read them.
-    const granted = await fetchOwnPermissions();
-    const canReadStock = granted.includes("inventory.read");
-
-    const [shell, supList, whList, prodList, prList, poList, grnList, invList] =
-      await Promise.all([
-        loadShellSession(),
-        canReadStock ? erpFetch<Supplier[]>("inventory/suppliers") : [],
-        canReadStock ? erpFetch<Warehouse[]>("inventory/warehouses") : [],
-        canReadStock ? erpFetch<Product[]>("inventory/products") : [],
-        erpFetch<PurchaseRequest[]>("purchasing/requests"),
-        erpFetch<PurchaseOrder[]>("purchasing/orders"),
-        erpFetch<GoodsReceipt[]>("purchasing/receipts"),
-        erpFetch<SupplierInvoice[]>("purchasing/invoices"),
-      ]);
-
-    return {
-      granted,
-      shell,
-      supList,
-      whList,
-      prodList,
-      prList,
-      poList,
-      grnList,
-      invList,
-    };
-  }, []);
-
-  const loadAll = useCallback(async () => {
-    try {
-      const data = await fetchAll();
-      setPermissions(data.granted);
-      setSession(data.shell);
-      setSuppliers(data.supList);
-      setWarehouses(data.whList);
-      setProducts(data.prodList);
-      setRequests(data.prList);
-      setOrders(data.poList);
-      setReceipts(data.grnList);
-      setInvoices(data.invList);
-      setError(null);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load purchasing data",
-      );
-    }
-  }, [fetchAll]);
-
   useEffect(() => {
     let active = true;
     fetchAll()
       .then((data) => {
         if (!active) return;
-        setPermissions(data.granted);
+        setPermissions(data.permissions);
         setSession(data.shell);
-        setSuppliers(data.supList);
-        setWarehouses(data.whList);
-        setProducts(data.prodList);
-        setRequests(data.prList);
-        setOrders(data.poList);
-        setReceipts(data.grnList);
-        setInvoices(data.invList);
-        setError(null);
+        setWarehouses(data.warehouses);
       })
       .catch((err) => {
         if (!active) return;
@@ -203,7 +175,7 @@ export default function PurchasingPage() {
     return () => {
       active = false;
     };
-  }, [fetchAll]);
+  }, [version]);
 
   async function handleCreateRequest(e: React.FormEvent) {
     e.preventDefault();
@@ -222,7 +194,7 @@ export default function PurchasingPage() {
         }),
       });
       setPrForm((prev) => ({ ...prev, notes: "" }));
-      await loadAll();
+      reload();
     } catch (err) {
       setError(
         err instanceof Error
@@ -245,7 +217,7 @@ export default function PurchasingPage() {
             ? JSON.stringify({ rejectionReason: "Rejected in review" })
             : undefined,
       });
-      await loadAll();
+      reload();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : `Failed to ${action} request`,
@@ -273,7 +245,7 @@ export default function PurchasingPage() {
         }),
       });
       setPoForm((prev) => ({ ...prev, notes: "", purchaseRequestId: "" }));
-      await loadAll();
+      reload();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to create purchase order",
@@ -285,7 +257,7 @@ export default function PurchasingPage() {
     setError(null);
     try {
       await erpFetch(`purchasing/orders/${id}/send`, { method: "POST" });
-      await loadAll();
+      reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send order");
     }
@@ -306,7 +278,7 @@ export default function PurchasingPage() {
         method: "POST",
         body: JSON.stringify({ purchaseOrderId: po.id, items }),
       });
-      await loadAll();
+      reload();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to receive purchase order",
@@ -322,7 +294,7 @@ export default function PurchasingPage() {
         body: JSON.stringify({ purchaseOrderId: poId }),
       });
       setTab("invoices");
-      await loadAll();
+      reload();
     } catch (err) {
       setError(
         err instanceof Error
@@ -342,7 +314,7 @@ export default function PurchasingPage() {
         body: JSON.stringify({ amount, method: "BANK_TRANSFER" }),
       });
       setPaymentDrafts((prev) => ({ ...prev, [invoiceId]: "" }));
-      await loadAll();
+      reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to record payment");
     }
@@ -411,63 +383,66 @@ export default function PurchasingPage() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <div className="panel p-5 lg:col-span-2 space-y-3">
                   <h2 className="text-base font-semibold">
-                    Purchase Requests ({requests.length})
+                    Purchase Requests ({requests.total})
                   </h2>
-                  {requests.map((pr) => (
-                    <div
-                      key={pr.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
-                    >
-                      <div>
-                        <div className="font-medium">{pr.requestNumber}</div>
-                        <div className="text-xs opacity-70">
-                          {pr.items
-                            .map((i) => `${i.product.sku} x${i.quantity}`)
-                            .join(", ")}
+                  <PagedSection list={requests} name="purchase requests">
+                    {requests.items.map((pr) => (
+                      <div
+                        key={pr.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
+                      >
+                        <div>
+                          <div className="font-medium">{pr.requestNumber}</div>
+                          <div className="text-xs opacity-70">
+                            {pr.items
+                              .map((i) => `${i.product.sku} x${i.quantity}`)
+                              .join(", ")}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium">
+                            {pr.status}
+                          </span>
+                          {can("purchasing.update") &&
+                            pr.status === "DRAFT" && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleRequestAction(pr.id, "submit")
+                                }
+                                className="rounded-md bg-foreground px-2.5 py-1 text-xs text-background"
+                              >
+                                Submit
+                              </button>
+                            )}
+                          {can("purchasing.approve") &&
+                            pr.status === "SUBMITTED" &&
+                            pr.requestedBy?.id !== session.currentUser?.id && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleRequestAction(pr.id, "approve")
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs text-white"
+                                >
+                                  <Check size={12} /> Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleRequestAction(pr.id, "reject")
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 text-xs text-white"
+                                >
+                                  <X size={12} /> Reject
+                                </button>
+                              </>
+                            )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium">
-                          {pr.status}
-                        </span>
-                        {can("purchasing.update") && pr.status === "DRAFT" && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleRequestAction(pr.id, "submit")
-                            }
-                            className="rounded-md bg-foreground px-2.5 py-1 text-xs text-background"
-                          >
-                            Submit
-                          </button>
-                        )}
-                        {can("purchasing.approve") &&
-                          pr.status === "SUBMITTED" &&
-                          pr.requestedBy?.id !== session.currentUser?.id && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleRequestAction(pr.id, "approve")
-                                }
-                                className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs text-white"
-                              >
-                                <Check size={12} /> Approve
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleRequestAction(pr.id, "reject")
-                                }
-                                className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 text-xs text-white"
-                              >
-                                <X size={12} /> Reject
-                              </button>
-                            </>
-                          )}
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </PagedSection>
                 </div>
 
                 {canCreate && (
@@ -478,21 +453,18 @@ export default function PurchasingPage() {
                     <h2 className="flex items-center gap-2 text-base font-semibold">
                       <Plus size={16} /> New Purchase Request
                     </h2>
-                    <select
+                    <RecordSelect<Product>
                       required
+                      path="inventory/products"
+                      label="product"
+                      placeholder="Select product"
                       value={prForm.productId}
-                      onChange={(e) =>
-                        setPrForm({ ...prForm, productId: e.target.value })
+                      onChange={(productId) =>
+                        setPrForm({ ...prForm, productId })
                       }
-                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                    >
-                      <option value="">Select product</option>
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({p.sku})
-                        </option>
-                      ))}
-                    </select>
+                      describe={({ name, sku }) => `${name} (${sku})`}
+                      refreshKey={version}
+                    />
                     <input
                       required
                       type="number"
@@ -527,68 +499,71 @@ export default function PurchasingPage() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <div className="panel p-5 lg:col-span-2 space-y-3">
                   <h2 className="text-base font-semibold">
-                    Purchase Orders ({orders.length})
+                    Purchase Orders ({orders.total})
                   </h2>
-                  {orders.map((po) => (
-                    <div
-                      key={po.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
-                    >
-                      <div>
-                        <div className="font-medium">
-                          {po.poNumber} · {po.supplier.name}
+                  <PagedSection list={orders} name="purchase orders">
+                    {orders.items.map((po) => (
+                      <div
+                        key={po.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
+                      >
+                        <div>
+                          <div className="font-medium">
+                            {po.poNumber} · {po.supplier.name}
+                          </div>
+                          <div className="text-xs opacity-70">
+                            {po.warehouse.code} ·{" "}
+                            {po.items
+                              .map(
+                                (i) =>
+                                  `${i.product.sku} (${i.quantityReceived}/${i.quantityOrdered})`,
+                              )
+                              .join(", ")}{" "}
+                            · {money(po.totalAmount)}
+                          </div>
                         </div>
-                        <div className="text-xs opacity-70">
-                          {po.warehouse.code} ·{" "}
-                          {po.items
-                            .map(
-                              (i) =>
-                                `${i.product.sku} (${i.quantityReceived}/${i.quantityOrdered})`,
-                            )
-                            .join(", ")}{" "}
-                          · {money(po.totalAmount)}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium">
+                            {po.status}
+                          </span>
+                          {can("purchasing.update") &&
+                            po.status === "DRAFT" && (
+                              <button
+                                type="button"
+                                onClick={() => void handleSendOrder(po.id)}
+                                className="rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background"
+                              >
+                                Send PO
+                              </button>
+                            )}
+                          {can("purchasing.receive") &&
+                            (po.status === "SENT" ||
+                              po.status === "PARTIALLY_RECEIVED") && (
+                              <button
+                                type="button"
+                                onClick={() => void handleReceiveFullOrder(po)}
+                                className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white"
+                              >
+                                Receive Goods
+                              </button>
+                            )}
+                          {can("purchasing.create") &&
+                            po.status !== "CANCELLED" &&
+                            po.status !== "DRAFT" && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCreateSupplierInvoice(po.id)
+                                }
+                                className="rounded-md border border-black/15 dark:border-white/20 px-2.5 py-1 text-xs"
+                              >
+                                Record Bill
+                              </button>
+                            )}
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium">
-                          {po.status}
-                        </span>
-                        {can("purchasing.update") && po.status === "DRAFT" && (
-                          <button
-                            type="button"
-                            onClick={() => void handleSendOrder(po.id)}
-                            className="rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background"
-                          >
-                            Send PO
-                          </button>
-                        )}
-                        {can("purchasing.receive") &&
-                          (po.status === "SENT" ||
-                            po.status === "PARTIALLY_RECEIVED") && (
-                            <button
-                              type="button"
-                              onClick={() => void handleReceiveFullOrder(po)}
-                              className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white"
-                            >
-                              Receive Goods
-                            </button>
-                          )}
-                        {can("purchasing.create") &&
-                          po.status !== "CANCELLED" &&
-                          po.status !== "DRAFT" && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleCreateSupplierInvoice(po.id)
-                              }
-                              className="rounded-md border border-black/15 dark:border-white/20 px-2.5 py-1 text-xs"
-                            >
-                              Record Bill
-                            </button>
-                          )}
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </PagedSection>
                 </div>
 
                 {canCreate && (
@@ -599,21 +574,18 @@ export default function PurchasingPage() {
                     <h2 className="flex items-center gap-2 text-base font-semibold">
                       <Plus size={16} /> New Purchase Order
                     </h2>
-                    <select
+                    <RecordSelect<Supplier>
                       required
+                      path="inventory/suppliers"
+                      label="supplier"
+                      placeholder="Select supplier"
                       value={poForm.supplierId}
-                      onChange={(e) =>
-                        setPoForm({ ...poForm, supplierId: e.target.value })
+                      onChange={(supplierId) =>
+                        setPoForm({ ...poForm, supplierId })
                       }
-                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                    >
-                      <option value="">Select supplier</option>
-                      {suppliers.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({s.code})
-                        </option>
-                      ))}
-                    </select>
+                      describe={({ name, code }) => `${name} (${code})`}
+                      refreshKey={version}
+                    />
                     <select
                       required
                       value={poForm.warehouseId}
@@ -629,40 +601,32 @@ export default function PurchasingPage() {
                         </option>
                       ))}
                     </select>
-                    <select
+                    <RecordSelect<PurchaseRequest>
+                      path="purchasing/requests"
+                      params={{ status: "APPROVED" }}
+                      label="purchase request"
+                      placeholder="Optional approved PR"
                       value={poForm.purchaseRequestId}
-                      onChange={(e) =>
-                        setPoForm({
-                          ...poForm,
-                          purchaseRequestId: e.target.value,
-                        })
+                      onChange={(purchaseRequestId) =>
+                        setPoForm({ ...poForm, purchaseRequestId })
                       }
-                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                    >
-                      <option value="">Optional approved PR</option>
-                      {requests
-                        .filter((r) => r.status === "APPROVED")
-                        .map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.requestNumber}
-                          </option>
-                        ))}
-                    </select>
-                    <select
+                      describe={({ requestNumber }) => requestNumber}
+                      refreshKey={version}
+                    />
+                    <RecordSelect<Product>
                       required
+                      path="inventory/products"
+                      label="product"
+                      placeholder="Select product"
                       value={poForm.productId}
-                      onChange={(e) =>
-                        setPoForm({ ...poForm, productId: e.target.value })
+                      onChange={(productId) =>
+                        setPoForm({ ...poForm, productId })
                       }
-                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
-                    >
-                      <option value="">Select product</option>
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} (Cost {money(p.costPrice)})
-                        </option>
-                      ))}
-                    </select>
+                      describe={({ name, costPrice }) =>
+                        `${name} (Cost ${money(costPrice)})`
+                      }
+                      refreshKey={version}
+                    />
                     <input
                       required
                       type="number"
@@ -691,91 +655,98 @@ export default function PurchasingPage() {
             {tab === "receipts" && (
               <div className="panel p-5 space-y-3">
                 <h2 className="text-base font-semibold">
-                  Goods Receipts ({receipts.length})
+                  Goods Receipts ({receipts.total})
                 </h2>
-                {receipts.map((grn) => (
-                  <div
-                    key={grn.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
-                  >
-                    <div>
-                      <div className="font-medium">
-                        {grn.receiptNumber} · PO {grn.purchaseOrder.poNumber}
+                <PagedSection list={receipts} name="goods receipts">
+                  {receipts.items.map((grn) => (
+                    <div
+                      key={grn.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
+                    >
+                      <div>
+                        <div className="font-medium">
+                          {grn.receiptNumber} · PO {grn.purchaseOrder.poNumber}
+                        </div>
+                        <div className="text-xs opacity-70">
+                          {grn.purchaseOrder.supplier.name} →{" "}
+                          {grn.warehouse.name} ·{" "}
+                          {grn.items
+                            .map(
+                              (i) => `${i.product.sku} +${i.quantityReceived}`,
+                            )
+                            .join(", ")}
+                        </div>
                       </div>
-                      <div className="text-xs opacity-70">
-                        {grn.purchaseOrder.supplier.name} → {grn.warehouse.name}{" "}
-                        ·{" "}
-                        {grn.items
-                          .map((i) => `${i.product.sku} +${i.quantityReceived}`)
-                          .join(", ")}
-                      </div>
+                      <span className="text-xs opacity-65">
+                        {date(grn.receivedAt)}
+                      </span>
                     </div>
-                    <span className="text-xs opacity-65">
-                      {date(grn.receivedAt)}
-                    </span>
-                  </div>
-                ))}
+                  ))}
+                </PagedSection>
               </div>
             )}
 
             {tab === "invoices" && (
               <div className="panel p-5 space-y-3">
                 <h2 className="text-base font-semibold">
-                  Supplier Invoices &amp; Payments ({invoices.length})
+                  Supplier Invoices &amp; Payments ({invoices.total})
                 </h2>
-                {invoices.map((inv) => {
-                  const balance =
-                    Number(inv.totalAmount) - Number(inv.paidAmount);
-                  return (
-                    <div
-                      key={inv.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
-                    >
-                      <div>
-                        <div className="font-medium">
-                          {inv.invoiceNumber} · {inv.supplier.name}
+                <PagedSection list={invoices} name="supplier invoices">
+                  {invoices.items.map((inv) => {
+                    const balance =
+                      Number(inv.totalAmount) - Number(inv.paidAmount);
+                    return (
+                      <div
+                        key={inv.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
+                      >
+                        <div>
+                          <div className="font-medium">
+                            {inv.invoiceNumber} · {inv.supplier.name}
+                          </div>
+                          <div className="text-xs opacity-70">
+                            Total: {money(inv.totalAmount)} · Paid:{" "}
+                            {money(inv.paidAmount)} · Balance: {money(balance)}
+                          </div>
                         </div>
-                        <div className="text-xs opacity-70">
-                          Total: {money(inv.totalAmount)} ·
-                          Paid: {money(inv.paidAmount)} ·
-                          Balance: {money(balance)}
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium">
+                            {inv.status}
+                          </span>
+                          {can("purchasing.create") &&
+                            inv.status !== "PAID" &&
+                            inv.status !== "VOID" && (
+                              <>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0.01"
+                                  placeholder={String(balance)}
+                                  value={paymentDrafts[inv.id] ?? ""}
+                                  onChange={(e) =>
+                                    setPaymentDrafts({
+                                      ...paymentDrafts,
+                                      [inv.id]: e.target.value,
+                                    })
+                                  }
+                                  className="w-28 rounded-md border border-black/15 dark:border-white/15 bg-transparent px-2 py-1 text-xs"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleRecordPayment(inv.id)
+                                  }
+                                  className="rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background"
+                                >
+                                  Pay Bill
+                                </button>
+                              </>
+                            )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium">
-                          {inv.status}
-                        </span>
-                        {can("purchasing.create") &&
-                          inv.status !== "PAID" &&
-                          inv.status !== "VOID" && (
-                            <>
-                              <input
-                                type="number"
-                                step="0.01"
-                                min="0.01"
-                                placeholder={String(balance)}
-                                value={paymentDrafts[inv.id] ?? ""}
-                                onChange={(e) =>
-                                  setPaymentDrafts({
-                                    ...paymentDrafts,
-                                    [inv.id]: e.target.value,
-                                  })
-                                }
-                                className="w-28 rounded-md border border-black/15 dark:border-white/15 bg-transparent px-2 py-1 text-xs"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => void handleRecordPayment(inv.id)}
-                                className="rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background"
-                              >
-                                Pay Bill
-                              </button>
-                            </>
-                          )}
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </PagedSection>
               </div>
             )}
           </>

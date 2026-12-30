@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Users,
   Briefcase,
@@ -14,13 +14,19 @@ import {
 } from "lucide-react";
 
 import { AppShell } from "@/components/layout/app-shell";
-import { PlaceField, type PlaceOption } from "@/components/settings/form-fields";
+import { PagedSection } from "@/components/paged-section";
+import { RecordSelect } from "@/components/record-select";
+import {
+  PlaceField,
+  type PlaceOption,
+} from "@/components/settings/form-fields";
 import {
   erpFetch,
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
 import { useOrganizationFormat } from "@/lib/organization-config";
+import { usePagedList } from "@/lib/use-paged-list";
 
 interface RefItem {
   id: string;
@@ -99,17 +105,41 @@ interface LeaveRecord {
 
 type TabKey = "employees" | "designations" | "attendance" | "leaves";
 
+async function fetchHrData() {
+  const [shell, meta, designations] = await Promise.all([
+    loadShellSession(),
+    erpFetch<{ branches: PlaceOption[]; departments: PlaceOption[] }>(
+      "hr/metadata",
+    ),
+    erpFetch<Designation[]>("hr/designations"),
+  ]);
+  return { shell, meta, designations };
+}
+
 export default function EmployeesPage() {
   const [session, setSession] = useState<ShellSession>({});
   const { day, today } = useOrganizationFormat();
   const [tab, setTab] = useState<TabKey>("employees");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // A new version loads what is on the screen again.
+  const [version, setVersion] = useState(0);
+  const reload = () => setVersion((prev) => prev + 1);
 
-  const [employees, setEmployees] = useState<Employee[]>([]);
+  const employees = usePagedList<Employee>(
+    tab === "employees" ? "hr/employees" : null,
+    version,
+  );
+  const attendance = usePagedList<AttendanceRecord>(
+    tab === "attendance" ? "hr/attendance" : null,
+    version,
+  );
+  const leaves = usePagedList<LeaveRecord>(
+    tab === "leaves" ? "hr/leaves" : null,
+    version,
+  );
+
   const [designations, setDesignations] = useState<Designation[]>([]);
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
-  const [leaves, setLeaves] = useState<LeaveRecord[]>([]);
   const [branches, setBranches] = useState<PlaceOption[]>([]);
   const [departments, setDepartments] = useState<PlaceOption[]>([]);
   const [selectedEmployee, setSelectedEmployee] =
@@ -155,41 +185,6 @@ export default function EmployeesPage() {
   });
   const [docFile, setDocFile] = useState<File | null>(null);
 
-  const fetchHrData = useCallback(async () => {
-    const [shell, meta, empList, desigList, attList, leaveList] =
-      await Promise.all([
-        loadShellSession(),
-        erpFetch<{
-          branches: PlaceOption[];
-          departments: PlaceOption[];
-          designations: RefItem[];
-        }>("hr/metadata"),
-        erpFetch<Employee[]>("hr/employees"),
-        erpFetch<Designation[]>("hr/designations"),
-        erpFetch<AttendanceRecord[]>("hr/attendance"),
-        erpFetch<LeaveRecord[]>("hr/leaves"),
-      ]);
-    return { shell, meta, empList, desigList, attList, leaveList };
-  }, []);
-
-  const loadAll = useCallback(async () => {
-    setError(null);
-    try {
-      const data = await fetchHrData();
-      setSession(data.shell);
-      setBranches(data.meta.branches);
-      setDepartments(data.meta.departments);
-      setEmployees(data.empList);
-      setDesignations(data.desigList);
-      setAttendance(data.attList);
-      setLeaves(data.leaveList);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load HR data");
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchHrData]);
-
   useEffect(() => {
     let active = true;
     fetchHrData()
@@ -198,10 +193,7 @@ export default function EmployeesPage() {
         setSession(data.shell);
         setBranches(data.meta.branches);
         setDepartments(data.meta.departments);
-        setEmployees(data.empList);
-        setDesignations(data.desigList);
-        setAttendance(data.attList);
-        setLeaves(data.leaveList);
+        setDesignations(data.designations);
       })
       .catch((err) => {
         if (!active) return;
@@ -213,7 +205,7 @@ export default function EmployeesPage() {
     return () => {
       active = false;
     };
-  }, [fetchHrData]);
+  }, [version]);
 
   async function openProfile(id: string) {
     try {
@@ -249,9 +241,11 @@ export default function EmployeesPage() {
         designationId: "",
         employmentType: "FULL_TIME",
       });
-      await loadAll();
+      reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create employee");
+      setError(
+        err instanceof Error ? err.message : "Failed to create employee",
+      );
     }
   }
 
@@ -271,7 +265,7 @@ export default function EmployeesPage() {
         branch: updated.branch,
         department: updated.department,
       });
-      await loadAll();
+      reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to move employee");
     }
@@ -286,7 +280,7 @@ export default function EmployeesPage() {
         body: JSON.stringify(desigForm),
       });
       setDesigForm({ title: "", code: "", description: "" });
-      await loadAll();
+      reload();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to create designation",
@@ -303,7 +297,7 @@ export default function EmployeesPage() {
         body: JSON.stringify({ ...attForm, date: attForm.date || today() }),
       });
       setAttForm((prev) => ({ ...prev, notes: "" }));
-      await loadAll();
+      reload();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to record attendance",
@@ -324,7 +318,7 @@ export default function EmployeesPage() {
         }),
       });
       setLeaveForm((prev) => ({ ...prev, reason: "" }));
-      await loadAll();
+      reload();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to submit leave request",
@@ -342,7 +336,7 @@ export default function EmployeesPage() {
             action === "approve" ? "Approved from HR console" : "Declined",
         }),
       });
-      await loadAll();
+      reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update leave");
     }
@@ -387,10 +381,9 @@ export default function EmployeesPage() {
   async function handleDeleteDocument(docId: string) {
     if (!selectedEmployee) return;
     try {
-      await erpFetch(
-        `hr/employees/${selectedEmployee.id}/documents/${docId}`,
-        { method: "DELETE" },
-      );
+      await erpFetch(`hr/employees/${selectedEmployee.id}/documents/${docId}`, {
+        method: "DELETE",
+      });
       await openProfile(selectedEmployee.id);
     } catch (err) {
       setError(
@@ -458,56 +451,63 @@ export default function EmployeesPage() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <div className="panel p-5 lg:col-span-2 overflow-x-auto">
                   <h2 className="mb-4 text-base font-semibold">
-                    Employee Directory ({employees.length})
+                    Employee Directory ({employees.total})
                   </h2>
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-black/10 dark:border-white/10 text-xs uppercase opacity-60">
-                      <tr>
-                        <th className="py-2 pr-3">Code</th>
-                        <th className="py-2 pr-3">Name</th>
-                        <th className="py-2 pr-3">Department</th>
-                        <th className="py-2 pr-3">Designation</th>
-                        <th className="py-2 pr-3">Status</th>
-                        <th className="py-2 text-right">Profile</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-black/5 dark:divide-white/5">
-                      {employees.map((emp) => (
-                        <tr key={emp.id}>
-                          <td className="py-2.5 pr-3 font-mono text-xs">
-                            {emp.employeeCode}
-                          </td>
-                          <td className="py-2.5 pr-3 font-medium">
-                            {emp.firstName} {emp.lastName}
-                            <div className="text-xs opacity-60">{emp.email}</div>
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            {emp.department?.name ?? "—"}
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            {emp.designation?.title ?? "—"}
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                              {emp.status}
-                            </span>
-                          </td>
-                          <td className="py-2.5 text-right">
-                            <button
-                              type="button"
-                              onClick={() => void openProfile(emp.id)}
-                              className="rounded-md border border-black/10 dark:border-white/15 px-2.5 py-1 text-xs hover:bg-black/5 dark:hover:bg-white/5"
-                            >
-                              View
-                            </button>
-                          </td>
+                  <PagedSection list={employees} name="employees">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-black/10 dark:border-white/10 text-xs uppercase opacity-60">
+                        <tr>
+                          <th className="py-2 pr-3">Code</th>
+                          <th className="py-2 pr-3">Name</th>
+                          <th className="py-2 pr-3">Department</th>
+                          <th className="py-2 pr-3">Designation</th>
+                          <th className="py-2 pr-3">Status</th>
+                          <th className="py-2 text-right">Profile</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-black/5 dark:divide-white/5">
+                        {employees.items.map((emp) => (
+                          <tr key={emp.id}>
+                            <td className="py-2.5 pr-3 font-mono text-xs">
+                              {emp.employeeCode}
+                            </td>
+                            <td className="py-2.5 pr-3 font-medium">
+                              {emp.firstName} {emp.lastName}
+                              <div className="text-xs opacity-60">
+                                {emp.email}
+                              </div>
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              {emp.department?.name ?? "—"}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              {emp.designation?.title ?? "—"}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                                {emp.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => void openProfile(emp.id)}
+                                className="rounded-md border border-black/10 dark:border-white/15 px-2.5 py-1 text-xs hover:bg-black/5 dark:hover:bg-white/5"
+                              >
+                                View
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </PagedSection>
                 </div>
 
-                <form onSubmit={handleCreateEmployee} className="panel p-5 space-y-3">
+                <form
+                  onSubmit={handleCreateEmployee}
+                  className="panel p-5 space-y-3"
+                >
                   <h2 className="flex items-center gap-2 text-base font-semibold">
                     <Plus size={16} /> Add Employee
                   </h2>
@@ -669,7 +669,9 @@ export default function EmployeesPage() {
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => void handleDeleteDocument(doc.id)}
+                                  onClick={() =>
+                                    void handleDeleteDocument(doc.id)
+                                  }
                                   className="text-red-500 hover:opacity-80"
                                   aria-label="Delete document"
                                 >
@@ -813,32 +815,38 @@ export default function EmployeesPage() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <div className="panel p-5 lg:col-span-2 overflow-x-auto">
                   <h2 className="mb-4 text-base font-semibold">
-                    Attendance Log ({attendance.length})
+                    Attendance Log ({attendance.total})
                   </h2>
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-black/10 dark:border-white/10 text-xs uppercase opacity-60">
-                      <tr>
-                        <th className="py-2 pr-3">Date</th>
-                        <th className="py-2 pr-3">Employee</th>
-                        <th className="py-2 pr-3">Status</th>
-                        <th className="py-2">Notes</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-black/5 dark:divide-white/5">
-                      {attendance.map((a) => (
-                        <tr key={a.id}>
-                          <td className="py-2.5 pr-3 font-mono text-xs">
-                            {day(a.date)}
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            {a.employee.firstName} {a.employee.lastName}
-                          </td>
-                          <td className="py-2.5 pr-3 font-medium">{a.status}</td>
-                          <td className="py-2.5 opacity-70">{a.notes ?? "—"}</td>
+                  <PagedSection list={attendance} name="attendance">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-black/10 dark:border-white/10 text-xs uppercase opacity-60">
+                        <tr>
+                          <th className="py-2 pr-3">Date</th>
+                          <th className="py-2 pr-3">Employee</th>
+                          <th className="py-2 pr-3">Status</th>
+                          <th className="py-2">Notes</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-black/5 dark:divide-white/5">
+                        {attendance.items.map((a) => (
+                          <tr key={a.id}>
+                            <td className="py-2.5 pr-3 font-mono text-xs">
+                              {day(a.date)}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              {a.employee.firstName} {a.employee.lastName}
+                            </td>
+                            <td className="py-2.5 pr-3 font-medium">
+                              {a.status}
+                            </td>
+                            <td className="py-2.5 opacity-70">
+                              {a.notes ?? "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </PagedSection>
                 </div>
 
                 <form
@@ -846,21 +854,20 @@ export default function EmployeesPage() {
                   className="panel p-5 space-y-3"
                 >
                   <h2 className="text-base font-semibold">Record Attendance</h2>
-                  <select
+                  <RecordSelect<Employee>
                     required
+                    path="hr/employees"
+                    label="employee"
+                    placeholder="Select Employee"
                     value={attForm.employeeId}
-                    onChange={(e) =>
-                      setAttForm({ ...attForm, employeeId: e.target.value })
+                    onChange={(employeeId) =>
+                      setAttForm({ ...attForm, employeeId })
                     }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="">Select Employee</option>
-                    {employees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.firstName} {emp.lastName} ({emp.employeeCode})
-                      </option>
-                    ))}
-                  </select>
+                    describe={(employee) =>
+                      `${employee.firstName} ${employee.lastName} (${employee.employeeCode})`
+                    }
+                    refreshKey={version}
+                  />
                   <input
                     required
                     type="date"
@@ -904,62 +911,64 @@ export default function EmployeesPage() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <div className="panel p-5 lg:col-span-2 space-y-3">
                   <h2 className="text-base font-semibold">
-                    Leave Requests & Approvals ({leaves.length})
+                    Leave Requests & Approvals ({leaves.total})
                   </h2>
-                  {leaves.map((lv) => (
-                    <div
-                      key={lv.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
-                    >
-                      <div>
-                        <div className="font-medium">
-                          {lv.employee.firstName} {lv.employee.lastName} ·{" "}
-                          <span className="text-xs opacity-70">
-                            {lv.leaveType}
+                  <PagedSection list={leaves} name="leave requests">
+                    {leaves.items.map((lv) => (
+                      <div
+                        key={lv.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 p-4 text-sm"
+                      >
+                        <div>
+                          <div className="font-medium">
+                            {lv.employee.firstName} {lv.employee.lastName} ·{" "}
+                            <span className="text-xs opacity-70">
+                              {lv.leaveType}
+                            </span>
+                          </div>
+                          <div className="text-xs opacity-70">
+                            {day(lv.startDate)} → {day(lv.endDate)} ·{" "}
+                            {lv.reason}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                              lv.status === "APPROVED"
+                                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                : lv.status === "REJECTED"
+                                  ? "bg-red-500/15 text-red-600 dark:text-red-400"
+                                  : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                            }`}
+                          >
+                            {lv.status}
                           </span>
-                        </div>
-                        <div className="text-xs opacity-70">
-                          {day(lv.startDate)} →{" "}
-                          {day(lv.endDate)} · {lv.reason}
+                          {lv.status === "PENDING" && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleLeaveDecision(lv.id, "approve")
+                                }
+                                className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white"
+                              >
+                                <Check size={13} /> Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleLeaveDecision(lv.id, "reject")
+                                }
+                                className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white"
+                              >
+                                <X size={13} /> Reject
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                            lv.status === "APPROVED"
-                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                              : lv.status === "REJECTED"
-                                ? "bg-red-500/15 text-red-600 dark:text-red-400"
-                                : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                          }`}
-                        >
-                          {lv.status}
-                        </span>
-                        {lv.status === "PENDING" && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleLeaveDecision(lv.id, "approve")
-                              }
-                              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white"
-                            >
-                              <Check size={13} /> Approve
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleLeaveDecision(lv.id, "reject")
-                              }
-                              className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white"
-                            >
-                              <X size={13} /> Reject
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </PagedSection>
                 </div>
 
                 <form
@@ -969,21 +978,20 @@ export default function EmployeesPage() {
                   <h2 className="text-base font-semibold">
                     Submit Leave Request
                   </h2>
-                  <select
+                  <RecordSelect<Employee>
                     required
+                    path="hr/employees"
+                    label="employee"
+                    placeholder="Select Employee"
                     value={leaveForm.employeeId}
-                    onChange={(e) =>
-                      setLeaveForm({ ...leaveForm, employeeId: e.target.value })
+                    onChange={(employeeId) =>
+                      setLeaveForm({ ...leaveForm, employeeId })
                     }
-                    className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="">Select Employee</option>
-                    {employees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.firstName} {emp.lastName}
-                      </option>
-                    ))}
-                  </select>
+                    describe={(employee) =>
+                      `${employee.firstName} ${employee.lastName} (${employee.employeeCode})`
+                    }
+                    refreshKey={version}
+                  />
                   <select
                     value={leaveForm.leaveType}
                     onChange={(e) =>
