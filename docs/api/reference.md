@@ -117,47 +117,72 @@ A caller cannot manage someone who has more permissions than they have. One-time
 
 `Sales` needs CRM and Inventory, and `Purchasing` needs Inventory; other combinations of modules are refused.
 
-| Route                                 | Permission            | Notes                                                               |
-| ------------------------------------- | --------------------- | ------------------------------------------------------------------- |
-| `GET /organizations/me`               | `organization.read`   | The caller's organization.                                          |
-| `PATCH /organizations/me`             | `organization.update` | Body: `name`, `description`.                                        |
-| `GET /organizations/me/settings`      | `organization.read`   | Sections `profile`, `contact`, `regional`, `tax`, `modules`.        |
-| `PATCH /organizations/me/settings`    | `organization.update` | Any of the same sections. Only fields that are sent change.         |
-| `GET /organizations/me/configuration` | signed in             | Currency, time zone, date format, tax name and rate, and modules.   |
-| `GET /branches`                       | `organization.read`   | Branches with counts of what uses them.                             |
-| `POST /branches`                      | `organization.update` | Body: `name`, `code`, optional address and contact fields.          |
-| `PATCH /branches/:id`                 | `organization.update` | The same fields and `isActive`.                                     |
-| `DELETE /branches/:id`                | `organization.update` | 409 while users, employees, departments or warehouses belong to it. |
-| `GET /departments`                    | `organization.read`   | Departments with their branch and usage counts.                     |
-| `POST /departments`                   | `organization.update` | Body: `name`, `code`, optional `description`, `branchId`.           |
-| `PATCH /departments/:id`              | `organization.update` | The same fields and `isActive`.                                     |
-| `DELETE /departments/:id`             | `organization.update` | 409 while users or employees belong to it.                          |
+| Route                                 | Permission            | Notes                                                                              |
+| ------------------------------------- | --------------------- | ---------------------------------------------------------------------------------- |
+| `GET /organizations/me`               | `organization.read`   | The caller's organization.                                                         |
+| `PATCH /organizations/me`             | `organization.update` | Body: `name`, `description`.                                                       |
+| `GET /organizations/me/settings`      | `organization.read`   | Sections `profile`, `contact`, `regional`, `tax`, `modules`.                       |
+| `PATCH /organizations/me/settings`    | `organization.update` | Any of the same sections. Only fields that are sent change.                        |
+| `GET /organizations/me/configuration` | signed in             | Currency, time zone, date format, tax name and rate, and modules.                  |
+| `GET /branches`                       | `organization.read`   | Branches with counts of what uses them.                                            |
+| `POST /branches`                      | `organization.update` | Body: `name`, `code`, optional address and contact fields.                         |
+| `PATCH /branches/:id`                 | `organization.update` | The same fields and `isActive`.                                                    |
+| `DELETE /branches/:id`                | `organization.update` | 409 while users, employees, departments or warehouses belong to it.                |
+| `GET /departments`                    | `organization.read`   | Departments with their branch and usage counts.                                    |
+| `POST /departments`                   | `organization.update` | Body: `name`, `code`, optional `description`, `branchId`.                          |
+| `PATCH /departments/:id`              | `organization.update` | The same fields and `isActive`.                                                    |
+| `DELETE /departments/:id`             | `organization.update` | 409 while users or employees belong to it.                                         |
+| `GET /custom-fields`                  | see below             | All fields, also inactive ones. Query: `entity`.                                   |
+| `POST /custom-fields`                 | `organization.update` | Body: `entity`, `name`, `type`, optional `isRequired`, and `options` for a choice. |
+| `PATCH /custom-fields/:id`            | `organization.update` | Body: `name`, `options`, `isRequired`, `isActive`. Type and entity are fixed.      |
+| `DELETE /custom-fields/:id`           | `organization.update` | 409 while a record has a value for it; deactivate it instead.                      |
+
+### Custom fields
+
+`entity` is `CUSTOMER`, `PRODUCT` or `EMPLOYEE`, with at most 30 fields each. A
+field can be read with `organization.read`, or with the permission to read its
+records: `crm.read`, `inventory.read` or `hr.read`.
+
+These records take and return `customFields`, an object with values by field ID:
+
+| `type`    | Value                          |
+| --------- | ------------------------------ |
+| `TEXT`    | Text of at most 500 characters |
+| `NUMBER`  | Number                         |
+| `DATE`    | Date such as `"2026-12-31"`    |
+| `BOOLEAN` | `true` or `false`              |
+| `SELECT`  | One of the field's `options`   |
+
+An update changes only the fields it names; `null` or `""` removes a value. A new
+record needs all required fields. Existing records may lack one, but a value that
+is there cannot be removed. Values of an inactive field are still returned, but
+cannot be changed.
 
 ## HR
 
 Yearly limits per employee: ANNUAL 20, SICK 12 and CASUAL 10 days; UNPAID has none. Every calendar day counts, weekends included.
 
-| Route                                       | Permission   | Notes                                                                                                                                                                                 |
-| ------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /hr/metadata`                          | `hr.read`    | Active branches, departments and designations, for forms.                                                                                                                             |
-| `GET /hr/designations`                      | `hr.read`    | All designations.                                                                                                                                                                     |
-| `POST /hr/designations`                     | `hr.create`  | Body: `title`, `code`, optional `description`.                                                                                                                                        |
-| `PATCH /hr/designations/:id`                | `hr.update`  | Body: `title`, `description`, `isActive`.                                                                                                                                             |
-| `DELETE /hr/designations/:id`               | `hr.delete`  | Deletes it; employees who had it keep their record without one.                                                                                                                       |
-| `GET /hr/employees`                         | `hr.read`    | Paged. Query: `search` (name, code, email), `status`.                                                                                                                                 |
-| `GET /hr/employees/:id`                     | `hr.read`    | One employee with documents and the latest 15 attendance and leave records.                                                                                                           |
-| `POST /hr/employees`                        | `hr.create`  | Body: `employeeCode`, `firstName`, `lastName`, `email`, optional `userId`, `branchId`, `departmentId`, `designationId`, `joiningDate`, `employmentType`, `status` and contact fields. |
-| `PATCH /hr/employees/:id`                   | `hr.update`  | The same fields except `employeeCode`, `userId` and `joiningDate`.                                                                                                                    |
-| `DELETE /hr/employees/:id`                  | `hr.delete`  | Permanently deletes the employee with their attendance, leave and documents.                                                                                                          |
-| `GET /hr/attendance`                        | `hr.read`    | Paged. Query: `search` (employee name, code).                                                                                                                                         |
-| `POST /hr/attendance`                       | `hr.create`  | Body: `employeeId`, `date`, optional `checkIn`, `checkOut`, `status`, `notes`. A second call for the same day updates the record.                                                     |
-| `GET /hr/leaves`                            | `hr.read`    | Paged. Query: `search` (employee name, code), `status`.                                                                                                                               |
-| `POST /hr/leaves`                           | `hr.create`  | Body: `employeeId`, `leaveType`, `startDate`, `endDate`, `reason`. Checks overlap and yearly limit.                                                                                   |
-| `PATCH /hr/leaves/:id/approve`              | `hr.approve` | Body: optional `reviewNotes`. Not for one's own request.                                                                                                                              |
-| `PATCH /hr/leaves/:id/reject`               | `hr.approve` | Body: optional `reviewNotes`. Not for one's own request.                                                                                                                              |
-| `GET /hr/employees/:id/documents`           | `hr.read`    | Documents of the employee.                                                                                                                                                            |
-| `POST /hr/employees/:id/documents`          | `hr.create`  | Body: `title`, `documentType`, optional `fileId` (from `/files/upload`), `url`, `notes`.                                                                                              |
-| `DELETE /hr/employees/:id/documents/:docId` | `hr.delete`  | Removes the document and withdraws its file.                                                                                                                                          |
+| Route                                       | Permission   | Notes                                                                                                                                                                                                |
+| ------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /hr/metadata`                          | `hr.read`    | Active branches, departments and designations, for forms.                                                                                                                                            |
+| `GET /hr/designations`                      | `hr.read`    | All designations.                                                                                                                                                                                    |
+| `POST /hr/designations`                     | `hr.create`  | Body: `title`, `code`, optional `description`.                                                                                                                                                       |
+| `PATCH /hr/designations/:id`                | `hr.update`  | Body: `title`, `description`, `isActive`.                                                                                                                                                            |
+| `DELETE /hr/designations/:id`               | `hr.delete`  | Deletes it; employees who had it keep their record without one.                                                                                                                                      |
+| `GET /hr/employees`                         | `hr.read`    | Paged. Query: `search` (name, code, email), `status`.                                                                                                                                                |
+| `GET /hr/employees/:id`                     | `hr.read`    | One employee with documents and the latest 15 attendance and leave records.                                                                                                                          |
+| `POST /hr/employees`                        | `hr.create`  | Body: `employeeCode`, `firstName`, `lastName`, `email`, optional `userId`, `branchId`, `departmentId`, `designationId`, `joiningDate`, `employmentType`, `status` `customFields` and contact fields. |
+| `PATCH /hr/employees/:id`                   | `hr.update`  | The same fields except `employeeCode`, `userId` and `joiningDate`.                                                                                                                                   |
+| `DELETE /hr/employees/:id`                  | `hr.delete`  | Permanently deletes the employee with their attendance, leave and documents.                                                                                                                         |
+| `GET /hr/attendance`                        | `hr.read`    | Paged. Query: `search` (employee name, code).                                                                                                                                                        |
+| `POST /hr/attendance`                       | `hr.create`  | Body: `employeeId`, `date`, optional `checkIn`, `checkOut`, `status`, `notes`. A second call for the same day updates the record.                                                                    |
+| `GET /hr/leaves`                            | `hr.read`    | Paged. Query: `search` (employee name, code), `status`.                                                                                                                                              |
+| `POST /hr/leaves`                           | `hr.create`  | Body: `employeeId`, `leaveType`, `startDate`, `endDate`, `reason`. Checks overlap and yearly limit.                                                                                                  |
+| `PATCH /hr/leaves/:id/approve`              | `hr.approve` | Body: optional `reviewNotes`. Not for one's own request.                                                                                                                                             |
+| `PATCH /hr/leaves/:id/reject`               | `hr.approve` | Body: optional `reviewNotes`. Not for one's own request.                                                                                                                                             |
+| `GET /hr/employees/:id/documents`           | `hr.read`    | Documents of the employee.                                                                                                                                                                           |
+| `POST /hr/employees/:id/documents`          | `hr.create`  | Body: `title`, `documentType`, optional `fileId` (from `/files/upload`), `url`, `notes`.                                                                                                             |
+| `DELETE /hr/employees/:id/documents/:docId` | `hr.delete`  | Removes the document and withdraws its file.                                                                                                                                                         |
 
 ## CRM
 
@@ -167,9 +192,9 @@ Yearly limits per employee: ANNUAL 20, SICK 12 and CASUAL 10 days; UNPAID has no
 | `POST /crm/leads`               | `crm.create` | Body: `name`, optional `email`, `phone`, `company`, `source`, `status`, `notes`. Assigned to the caller. |
 | `PATCH /crm/leads/:id`          | `crm.update` | The same fields.                                                                                         |
 | `DELETE /crm/leads/:id`         | `crm.delete` | Deletes the lead.                                                                                        |
-| `POST /crm/leads/:id/convert`   | `crm.update` | Creates a customer and a primary contact, once per lead.                                                 |
+| `POST /crm/leads/:id/convert`   | `crm.update` | Creates a customer and a primary contact, once per lead. Required custom fields stay empty.              |
 | `GET /crm/customers`            | `crm.read`   | Paged. Query: `search` (name, email, industry).                                                          |
-| `POST /crm/customers`           | `crm.create` | Body: `name`, optional `email`, `phone`, `industry`, `address`.                                          |
+| `POST /crm/customers`           | `crm.create` | Body: `name`, optional `email`, `phone`, `industry`, `address`, `customFields`.                          |
 | `PATCH /crm/customers/:id`      | `crm.update` | The same fields and `isActive`.                                                                          |
 | `DELETE /crm/customers/:id`     | `crm.delete` | Deletes the customer. Refused with 409 while sales documents refer to it.                                |
 | `GET /crm/contacts`             | `crm.read`   | Paged. Query: `search` (name, email, customer).                                                          |
@@ -191,34 +216,34 @@ Yearly limits per employee: ANNUAL 20, SICK 12 and CASUAL 10 days; UNPAID has no
 
 Quantities are whole numbers.
 
-| Route                                    | Permission           | Notes                                                                                                                               |
-| ---------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /inventory/categories`              | `inventory.read`     | All categories.                                                                                                                     |
-| `POST /inventory/categories`             | `inventory.create`   | Body: `name`, `code`, optional `description`, `parentId`.                                                                           |
-| `PATCH /inventory/categories/:id`        | `inventory.update`   | The same fields and `isActive`.                                                                                                     |
-| `DELETE /inventory/categories/:id`       | `inventory.delete`   | Deactivates it instead when products use it.                                                                                        |
-| `GET /inventory/products`                | `inventory.read`     | Paged. Query: `search` (name, SKU, barcode), `categoryId`, `activeOnly=true`.                                                       |
-| `GET /inventory/products/:id`            | `inventory.read`     | One product with its stock per warehouse.                                                                                           |
-| `POST /inventory/products`               | `inventory.create`   | Body: `sku`, `name`, optional `categoryId`, `barcode`, `description`, `unitOfMeasure`, `costPrice`, `sellingPrice`, `reorderLevel`. |
-| `PATCH /inventory/products/:id`          | `inventory.update`   | The same fields and `isActive`.                                                                                                     |
-| `DELETE /inventory/products/:id`         | `inventory.delete`   | Deactivates it instead when it has stock movements or documents use it.                                                             |
-| `GET /inventory/warehouses`              | `inventory.read`     | All warehouses.                                                                                                                     |
-| `POST /inventory/warehouses`             | `inventory.create`   | Body: `name`, `code`, optional `branchId`, `address`, `city`, `isDefault`.                                                          |
-| `PATCH /inventory/warehouses/:id`        | `inventory.update`   | The same fields and `isActive`.                                                                                                     |
-| `DELETE /inventory/warehouses/:id`       | `inventory.delete`   | Refused with stock on hand; deactivates it instead when it has movements or documents use it.                                       |
-| `GET /inventory/suppliers`               | `inventory.read`     | Paged. Query: `search` (name, code, contact, email).                                                                                |
-| `POST /inventory/suppliers`              | `inventory.create`   | Body: `code`, `name`, optional `contactName`, `email`, `phone`, `address`, `paymentTerms`.                                          |
-| `PATCH /inventory/suppliers/:id`         | `inventory.update`   | The same fields and `isActive`.                                                                                                     |
-| `DELETE /inventory/suppliers/:id`        | `inventory.delete`   | Always deactivates.                                                                                                                 |
-| `GET /inventory/stock`                   | `inventory.read`     | Paged. Query: `search` (product, SKU, warehouse), `warehouseId`, `productId`, `lowStockOnly=true`.                                  |
-| `GET /inventory/alerts/low-stock`        | `inventory.read`     | Paged. Stock at or below its reorder level. Query: `search`.                                                                        |
-| `GET /inventory/movements`               | `inventory.read`     | Paged. Query: `search` (product, SKU, warehouse), `warehouseId`, `productId`, `type`.                                               |
-| `GET /inventory/adjustments`             | `inventory.read`     | Paged. Query: `search` (product, SKU, warehouse).                                                                                   |
-| `POST /inventory/adjustments`            | `inventory.adjust`   | Body: `warehouseId`, `productId`, `quantityDelta`, `reason`, optional `notes`.                                                      |
-| `GET /inventory/transfers`               | `inventory.read`     | Paged. Query: `search` (number, warehouse), `status`.                                                                               |
-| `POST /inventory/transfers`              | `inventory.transfer` | Body: `fromWarehouseId`, `toWarehouseId`, `items` of `productId` and `quantity`, optional `notes`.                                  |
-| `POST /inventory/transfers/:id/complete` | `inventory.transfer` | Moves the stock. Stock does not change before this.                                                                                 |
-| `POST /inventory/transfers/:id/cancel`   | `inventory.transfer` | Cancels a transfer that is not completed.                                                                                           |
+| Route                                    | Permission           | Notes                                                                                                                                               |
+| ---------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /inventory/categories`              | `inventory.read`     | All categories.                                                                                                                                     |
+| `POST /inventory/categories`             | `inventory.create`   | Body: `name`, `code`, optional `description`, `parentId`.                                                                                           |
+| `PATCH /inventory/categories/:id`        | `inventory.update`   | The same fields and `isActive`.                                                                                                                     |
+| `DELETE /inventory/categories/:id`       | `inventory.delete`   | Deactivates it instead when products use it.                                                                                                        |
+| `GET /inventory/products`                | `inventory.read`     | Paged. Query: `search` (name, SKU, barcode), `categoryId`, `activeOnly=true`.                                                                       |
+| `GET /inventory/products/:id`            | `inventory.read`     | One product with its stock per warehouse.                                                                                                           |
+| `POST /inventory/products`               | `inventory.create`   | Body: `sku`, `name`, optional `categoryId`, `barcode`, `description`, `unitOfMeasure`, `costPrice`, `sellingPrice`, `reorderLevel`, `customFields`. |
+| `PATCH /inventory/products/:id`          | `inventory.update`   | The same fields and `isActive`.                                                                                                                     |
+| `DELETE /inventory/products/:id`         | `inventory.delete`   | Deactivates it instead when it has stock movements or documents use it.                                                                             |
+| `GET /inventory/warehouses`              | `inventory.read`     | All warehouses.                                                                                                                                     |
+| `POST /inventory/warehouses`             | `inventory.create`   | Body: `name`, `code`, optional `branchId`, `address`, `city`, `isDefault`.                                                                          |
+| `PATCH /inventory/warehouses/:id`        | `inventory.update`   | The same fields and `isActive`.                                                                                                                     |
+| `DELETE /inventory/warehouses/:id`       | `inventory.delete`   | Refused with stock on hand; deactivates it instead when it has movements or documents use it.                                                       |
+| `GET /inventory/suppliers`               | `inventory.read`     | Paged. Query: `search` (name, code, contact, email).                                                                                                |
+| `POST /inventory/suppliers`              | `inventory.create`   | Body: `code`, `name`, optional `contactName`, `email`, `phone`, `address`, `paymentTerms`.                                                          |
+| `PATCH /inventory/suppliers/:id`         | `inventory.update`   | The same fields and `isActive`.                                                                                                                     |
+| `DELETE /inventory/suppliers/:id`        | `inventory.delete`   | Always deactivates.                                                                                                                                 |
+| `GET /inventory/stock`                   | `inventory.read`     | Paged. Query: `search` (product, SKU, warehouse), `warehouseId`, `productId`, `lowStockOnly=true`.                                                  |
+| `GET /inventory/alerts/low-stock`        | `inventory.read`     | Paged. Stock at or below its reorder level. Query: `search`.                                                                                        |
+| `GET /inventory/movements`               | `inventory.read`     | Paged. Query: `search` (product, SKU, warehouse), `warehouseId`, `productId`, `type`.                                                               |
+| `GET /inventory/adjustments`             | `inventory.read`     | Paged. Query: `search` (product, SKU, warehouse).                                                                                                   |
+| `POST /inventory/adjustments`            | `inventory.adjust`   | Body: `warehouseId`, `productId`, `quantityDelta`, `reason`, optional `notes`.                                                                      |
+| `GET /inventory/transfers`               | `inventory.read`     | Paged. Query: `search` (number, warehouse), `status`.                                                                                               |
+| `POST /inventory/transfers`              | `inventory.transfer` | Body: `fromWarehouseId`, `toWarehouseId`, `items` of `productId` and `quantity`, optional `notes`.                                                  |
+| `POST /inventory/transfers/:id/complete` | `inventory.transfer` | Moves the stock. Stock does not change before this.                                                                                                 |
+| `POST /inventory/transfers/:id/cancel`   | `inventory.transfer` | Cancels a transfer that is not completed.                                                                                                           |
 
 ## Sales
 

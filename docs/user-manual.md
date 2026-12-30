@@ -39,7 +39,8 @@ others.
 
 ## Administration
 
-Open **Organization**, **Branches**, **Users** or **Roles** in the menu.
+Open **Organization**, **Branches**, **Custom fields**, **Users** or **Roles** in
+the menu.
 
 ### Set up the organization
 
@@ -54,6 +55,21 @@ when you switch it on. Sales needs CRM and Inventory; Purchasing needs Inventory
 
 On **Branches** choose **Add**, for a branch or a department. The code must be unique. One that is
 in use cannot be deleted; untick **Active** instead.
+
+### Add your own fields
+
+On **Custom fields** you decide what else to record about customers, products and
+employees, such as a tax number or a blood group.
+
+1. Choose **Add customer field**, **Add product field** or **Add employee field**.
+2. Give it a name and a type: text, number, date, yes or no, or a choice from
+   your own list. The type cannot be changed later.
+3. Tick **Required** if new records must have it. Existing ones stay as they are.
+
+The field then appears in the form for a new record. To fill it in for an existing
+one, choose **Edit fields** next to the customer or product, or in the employee's
+profile. A field that is filled in somewhere cannot be deleted; untick **Active**
+to hide it and keep its values.
 
 ### Invite a user
 
@@ -103,7 +119,7 @@ has no limit. All days between start and end count, including weekends.
 
 1. On **Leads**, add a lead.
 2. When it becomes serious, choose **Convert**. This creates a customer and a
-   contact.
+   contact. Fill in required custom fields of the customer afterwards.
 3. On **Customers & Contacts**, add further customers and contacts.
 4. On **Opportunities**, add possible deals and change their stage as they
    progress.

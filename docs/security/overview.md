@@ -114,7 +114,7 @@ limits.
 ## Audit log
 
 Recorded with user, time, IP address and browser where known: sign-ins and other
-account events, changes to users, roles, branches, departments and settings,
+account events, changes to users, roles, branches, departments, custom fields and settings,
 stock adjustments and transfers, sales and purchasing steps, finance accounts and
 transactions, report exports, and file uploads and deletions. Passwords and
 tokens are never recorded. No route changes or deletes audit entries.

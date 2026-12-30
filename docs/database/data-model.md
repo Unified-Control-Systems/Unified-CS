@@ -1,7 +1,7 @@
 # Data model
 
 The database is PostgreSQL 17, accessed through Prisma 7. The source of truth is
-[`schema.prisma`](../../apps/api/prisma/schema.prisma): 51 tables and 24 enums.
+[`schema.prisma`](../../apps/api/prisma/schema.prisma): 52 tables and 26 enums.
 
 ## Conventions
 
@@ -16,6 +16,9 @@ The database is PostgreSQL 17, accessed through Prisma 7. The source of truth is
   in place and empties the reference.
 - **Customers, products, suppliers and warehouses** cannot be deleted while
   sales or purchasing documents refer to them.
+- **Custom fields** are defined in `CustomField`. Their values are JSON on the
+  customer, product or employee, in `customFields` by field ID; see
+  [ADR-013](../decisions/ADR-013-custom-fields.md).
 - **No check constraints.** Rules such as "stock never below zero" are enforced
   by the API under row locks, not by the database.
 
@@ -31,6 +34,7 @@ erDiagram
     Organization ||--o{ Notification : has
     Organization ||--o{ File : stores
     Organization ||--o{ Setting : configures
+    Organization ||--o{ CustomField : defines
     Branch |o--o{ Department : hosts
     Branch |o--o{ User : "works at"
     Department |o--o{ User : "belongs to"

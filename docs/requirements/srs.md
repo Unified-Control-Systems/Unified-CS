@@ -60,7 +60,7 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 | ORG-2  | Set currency, time zone, date format and tax rate                         | organizations | `org-admin.e2e-spec.ts`                                                                           | Done    |
 | ORG-3  | Switch modules off and on                                                 | organizations | `org-admin.e2e-spec.ts`                                                                           | Done    |
 | ORG-4  | Upload an organization logo                                               | organizations | None                                                                                              | Planned |
-| ORG-5  | Define custom fields                                                      | None          | None                                                                                              | Planned |
+| ORG-5  | Define custom fields for customers, products and employees                | custom-fields | `custom-fields.e2e-spec.ts`                                                                       | Done    |
 | HR-1   | Manage employees, designations and attendance                             | hr            | `hr-crm.e2e-spec.ts`                                                                              | Done    |
 | HR-2   | Leave needs approval, never by the person who asked                       | hr            | `leave-rules.e2e-spec.ts`                                                                         | Done    |
 | HR-3   | Leave stays within the yearly limit and does not overlap                  | hr            | `leave-rules.e2e-spec.ts`                                                                         | Done    |
@@ -109,6 +109,9 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
   edit them.
 - Lists have a fixed order. The API filters most of them by status, but the web
   app offers only search.
+- Custom fields are only for customers, products and employees. They cannot be
+  searched, and reports leave them out. Converting a lead creates a customer
+  without them, even if one is required.
 - Only low stock creates a notification.
 - HR and CRM changes are not in the audit log.
 - Leave limits are fixed in code, and weekends and holidays count as leave days.
