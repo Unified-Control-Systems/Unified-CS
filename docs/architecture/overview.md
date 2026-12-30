@@ -145,6 +145,7 @@ sent, and cancelled until goods arrive.
   cannot oversell stock, pay twice or deadlock on each other.
 - Changes to access, stock and documents write their audit entry in the same
   transaction, so neither exists without the other.
+- Notifications are also written in the transaction of the change they are about.
 - Document numbers are unique per organization but not consecutive, for example
   `SO-` followed by a time part and a random part.
 
@@ -153,7 +154,7 @@ sent, and cancelled until goods arrive.
 | Queue           | Use                                                                            |
 | --------------- | ------------------------------------------------------------------------------ |
 | `auth-mail`     | Verification, reset and invitation emails; up to 5 attempts                    |
-| `notifications` | Low-stock events after the notification is stored                              |
+| `notifications` | Ready for notices that need no transaction; not used at present                |
 | `audit`         | Logs business events; the audit entries themselves are written with the change |
 | `system`        | Health-check jobs                                                              |
 

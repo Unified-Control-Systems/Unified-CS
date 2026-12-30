@@ -84,7 +84,7 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 | GEN-1  | Search all modules, within the user's permissions                         | search        | `search-import-pdf.e2e-spec.ts`                                                                   | Done    |
 | GEN-2  | Check and import records from CSV, with a report                          | imports       | `search-import-pdf.e2e-spec.ts`, `parse-csv.spec.ts`                                              | Done    |
 | DASH-1 | Dashboard suited to the user's role                                       | dashboard     | `reports.e2e-spec.ts`, `roles-permissions.e2e-spec.ts`, `reports-dashboard.test.tsx`              | Done    |
-| NOT-1  | Notifications for approvals, invoices and payments                        | notifications | None                                                                                              | Planned |
+| NOT-1  | Notifications for approvals, invoices and payments                        | notifications | `notifications.e2e-spec.ts`, `notifications.test.tsx`                                             | Done    |
 | FILE-1 | Upload and download files                                                 | files         | `files-hr.e2e-spec.ts`                                                                            | Partly  |
 | AUD-1  | Record security and business events                                       | all           | `auth-account`, `roles-permissions`, `document-rules`                                             | Partly  |
 
@@ -120,7 +120,10 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 - Custom fields are only for customers, products and employees. They cannot be
   searched, and reports leave them out. Converting a lead creates a customer
   without them, even if one is required.
-- Only low stock creates a notification.
+- Notifications appear only in the web app, not by email, and users cannot choose
+  which they get. Nothing warns about invoices that become overdue.
+- Low-stock warnings go to the built-in roles ADMIN and INVENTORY_MANAGER, not to
+  roles an organization created itself.
 - HR and CRM changes are not in the audit log.
 - Leave limits are fixed in code, and weekends and holidays count as leave days.
 - The default tax rate applies to sales, not to purchasing.

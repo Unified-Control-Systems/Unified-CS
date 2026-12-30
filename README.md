@@ -20,7 +20,7 @@ It is a final-year capstone project and is still being built.
 | Purchasing        | Works                 | Request, approval, order, goods receipt, supplier bill, payment                                                        |
 | Finance           | Works                 | Accounts, income, expenses, transfers, unpaid invoices, profit for any period; payments are entered by themselves      |
 | Files             | Partly                | Upload, list and download through the API; the web app can only attach employee documents                              |
-| Notifications     | Partly                | In-app list; only low stock creates notifications                                                                      |
+| Notifications     | Works                 | Under the bell, with links: leave and purchase approvals, invoices and bills, payments, low stock. Not by email        |
 | Dashboard         | Works                 | Finance, sales, stock, HR and approval figures, each shown only to those who may see them                              |
 | Reports           | Works                 | Eight reports with filters by date, branch and status, totals, and CSV or PDF export                                   |
 | Email             | Built, not configured | Needs an SMTP account. In development, messages appear in the API log                                                  |

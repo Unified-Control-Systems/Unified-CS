@@ -267,4 +267,18 @@ orders that were sent to the supplier.
 | The link does not work                         | It was used, replaced or has expired. Ask for a new one  |
 | A report or figure is missing                  | You need access to the area it comes from                |
 
-The bell shows your notifications. At present these are low-stock warnings.
+## Notifications
+
+A red dot on the bell means that something is new. Choose a notification to open the
+record, or mark one or all of them as read. The bell looks for new ones every minute.
+
+| You are told about                              | If you                                 |
+| ----------------------------------------------- | -------------------------------------- |
+| A leave request or purchase request to review   | May approve it, and it is not yours    |
+| The answer to your leave or purchase request    | Asked for it                           |
+| A new sales invoice, or a payment by a customer | May create sales invoices              |
+| A new supplier bill, or a payment to a supplier | May create purchase orders and bills   |
+| Low stock                                       | Are administrator or inventory manager |
+
+You are not told about what you did yourself. For the answer to a leave request,
+your account needs the same email address as your employee record.
