@@ -160,7 +160,7 @@ erDiagram
 ```
 
 "One live order" and "one not void" are rules of the API; the tables would allow
-more.
+more. The number of a supplier invoice is unique among those that are not void.
 
 ## Finance
 
@@ -176,7 +176,8 @@ erDiagram
   received or spent for (`INCOME`, `EXPENSE`). `systemKey` marks the four that
   payments are posted to: `CASH`, `BANK`, `SALES` and `PURCHASES`.
 - `FinanceTransaction` has a positive `amount` that includes `taxAmount`. It is
-  never edited or deleted; a mistake is voided. Balances are summed when asked
+  never edited or deleted; a mistake is voided. A reversed payment keeps its row
+  with `reversedAt` and a reason, and its transaction becomes void. Balances are summed when asked
   for and not stored.
 - This is single-entry bookkeeping. There is no general ledger.
 
@@ -191,6 +192,9 @@ erDiagram
 | `20261228110000_auth_completion`                | One-time tokens, session families, verified email date                                                     |
 | `20261229100000_add_invitations`                | The invitation token purpose                                                                               |
 | `20261229120000_add_finance`                    | Finance accounts and transactions; posts existing payments; `finance.*` permissions for the built-in roles |
+| `20261230103610_add_custom_fields`              | Custom fields and their values                                                                             |
+| `20261230120000_add_notification_link`          | The link of a notification                                                                                 |
+| `20261230150000_reverse_payments`               | Reversed payments; void supplier invoices give up their number                                             |
 
 To change the schema:
 

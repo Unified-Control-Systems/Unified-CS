@@ -74,10 +74,10 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 | SAL-1  | Turn a quotation into one order                                           | sales         | `document-rules.e2e-spec.ts`                                                                      | Done    |
 | SAL-2  | Confirming reserves stock; fulfilling removes it                          | sales         | `concurrency.e2e-spec.ts`                                                                         | Done    |
 | SAL-3  | A paid invoice cannot be voided, and invoices cannot be edited            | sales         | `document-rules.e2e-spec.ts`                                                                      | Done    |
-| SAL-4  | Payments cannot exceed the invoice                                        | sales         | `concurrency.e2e-spec.ts`                                                                         | Done    |
+| SAL-4  | Payments cannot exceed the invoice, and can be reversed                   | sales         | `concurrency`, `reversals`                                                                        | Done    |
 | PUR-1  | A purchase request is reviewed by someone else                            | purchasing    | `document-rules.e2e-spec.ts`                                                                      | Done    |
 | PUR-2  | Goods received cannot exceed the order                                    | purchasing    | `concurrency.e2e-spec.ts`                                                                         | Done    |
-| PUR-3  | Supplier bills cannot exceed the order                                    | purchasing    | `concurrency.e2e-spec.ts`                                                                         | Done    |
+| PUR-3  | Supplier bills cannot exceed the order, and can be cancelled              | purchasing    | `concurrency`, `reversals`                                                                        | Done    |
 | FIN-1  | Finance: accounts, income, expenses, transfers, summary                   | finance       | `finance.e2e-spec.ts`, `post-payment.spec.ts`, `finance.test.tsx`                                 | Done    |
 | REP-1  | Reports with filters, exported as CSV or PDF                              | reports       | `reports.e2e-spec.ts`, `csv.spec.ts`, `reports-dashboard.test.tsx`                                | Done    |
 | REP-2  | Quotations, invoices and purchase orders as PDF                           | documents     | `search-import-pdf.e2e-spec.ts`                                                                   | Done    |
@@ -109,8 +109,6 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 - An exported report has at most 10,000 rows as CSV and 1,000 as PDF.
 - PDF files cannot show scripts that the font lacks, such as Devanagari, and have
   no logo.
-- In the web app, a sales or purchasing document has one product line. The API
-  accepts several.
 - In the web app, products, suppliers and most documents can be created but not
   edited, and HR and CRM records can be edited but not deleted, although the API
   can do both.
@@ -127,3 +125,6 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
   are not in the audit log.
 - Leave limits are fixed in code, and weekends and holidays count as leave days.
 - The default tax rate applies to sales, not to purchasing.
+- In the web app, a bill is recorded for the whole order. The API accepts parts of
+  it. Only the API can cancel a purchase order.
+- Reversing a payment changes records only; a refund is made at the bank.

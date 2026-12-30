@@ -176,7 +176,8 @@ arrive. Stock changes only when you complete it.
 
 ## Sales
 
-1. On **Quotations** create a quotation.
+1. On **Quotations** create a quotation. Choose a product to add it, then the next
+   one, and set quantity and price for each. An empty price means the usual one.
 2. Choose the warehouse and **Convert to Order**. You can also create an order
    directly on **Sales Orders**.
 3. **Confirm & Reserve** sets the stock aside. It fails if too little is
@@ -187,7 +188,12 @@ arrive. Stock changes only when you complete it.
    amount.
 
 To cancel an order, choose **Cancel** before it is fulfilled. An invoice made by
-mistake can be voided with **Void** until a payment is recorded.
+mistake can be voided with **Void** while it has no payments.
+
+**Reverse a payment** that was entered by mistake or bounced: under the invoice
+open **Payments**, choose **Reverse** and give a reason. The payment stays on
+record, the invoice is open for its amount again, and Finance no longer counts it.
+This works the same for supplier bills. No money is moved.
 
 Choose **PDF** next to a quotation or invoice to download it for the customer. Your
 address and tax number on it come from **Organization**.
@@ -196,13 +202,18 @@ address and tax number on it come from **Organization**.
 
 1. On **Purchase Requests** create a request and choose **Submit**.
 2. Someone else chooses **Approve** or **Reject**.
-3. On **Purchase Orders** create an order. You may choose the approved request.
+3. On **Purchase Orders** create an order. You may choose the approved request,
+   which fills in its products.
 4. **Send PO** marks it as sent. Send the order to the supplier yourself; the
    system does not.
-5. **Receive Goods** adds everything still open to stock.
+5. **Receive Goods** adds what arrived to stock. Lower the quantities if something
+   is still missing; you can receive the rest later.
 6. **Record Bill** enters the supplier's bill.
 7. On **Supplier Bills** choose **Pay Bill** when you have paid. The system records
    the payment; it does not move money.
+
+A bill entered by mistake can be cancelled with **Cancel bill** while it has no
+payments. You can then record it again, also with the same number.
 
 Choose **PDF** next to a purchase order to download it for the supplier.
 
@@ -231,7 +242,8 @@ To record income, an expense or a transfer:
    tax rate to have it worked out.
 
 A transaction cannot be changed. If it is wrong, choose **Void**, give a reason,
-and record it again. A payment from Sales or Purchasing cannot be voided.
+and record it again. A payment from Sales or Purchasing is reversed
+there instead.
 
 ## Dashboard
 

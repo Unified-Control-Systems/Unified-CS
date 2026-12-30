@@ -262,9 +262,10 @@ Prices default to the product's selling price. Without `taxAmount`, tax comes fr
 | `POST /sales/orders/:id/cancel`      | `sales.update`  | Releases reserved stock. Refused when fulfilled or invoiced.                                                                                               |
 | `GET /sales/invoices`                | `sales.read`    | Paged, with payments. Query: `search` (number, customer), `status`.                                                                                        |
 | `POST /sales/invoices`               | `sales.invoice` | Body: `salesOrderId`, or `customerId` with `subtotal`; optional `taxAmount`, `dueDate`, `status` (`DRAFT`, `ISSUED`), `notes`.                             |
-| `POST /sales/invoices/:id/void`      | `sales.invoice` | Refused once a payment is recorded.                                                                                                                        |
+| `POST /sales/invoices/:id/void`      | `sales.invoice` | Refused while it has payments that are not reversed.                                                                                                       |
 | `POST /sales/invoices/:id/payments`  | `sales.invoice` | Body: `amount`, optional `method`, `reference`, `notes`. Refused above the balance.                                                                        |
 | `GET /sales/payments`                | `sales.read`    | Paged. Query: `search` (number, reference, customer).                                                                                                      |
+| `POST /sales/payments/:id/reverse`   | `sales.invoice` | Body: `reason`. Keeps the payment on record, opens the invoice for its amount again and voids the entry in Finance. 409 if already reversed.               |
 
 ## Purchasing
 
@@ -285,8 +286,10 @@ Costs default to the product's cost price. Without `taxAmount`, tax is 0; the de
 | `POST /purchasing/receipts`              | `purchasing.receive` | Body: `purchaseOrderId`, `items` of `purchaseOrderItemId`, `quantityReceived`; optional `notes`. Adds stock; refused above the ordered quantity.                                                  |
 | `GET /purchasing/invoices`               | `purchasing.read`    | Paged, with payments. Query: `search` (number, supplier), `status`.                                                                                                                               |
 | `POST /purchasing/invoices`              | `purchasing.create`  | Body: `purchaseOrderId`, or `supplierId` with `subtotal`; optional `invoiceNumber`, `taxAmount`, `dueDate`, `notes`. Refused above the unbilled part of the order.                                |
+| `POST /purchasing/invoices/:id/void`     | `purchasing.create`  | Refused while it has payments that are not reversed. Its number and its part of the order are free again.                                                                                         |
 | `POST /purchasing/invoices/:id/payments` | `purchasing.create`  | Body: `amount`, optional `method`, `reference`, `notes`. Refused above the balance.                                                                                                               |
 | `GET /purchasing/payments`               | `purchasing.read`    | Paged. Query: `search` (number, reference, supplier).                                                                                                                                             |
+| `POST /purchasing/payments/:id/reverse`  | `purchasing.create`  | Body: `reason`. Keeps the payment on record, opens the invoice for its amount again and voids the entry in Finance. 409 if already reversed.                                                      |
 
 ## Finance
 
@@ -302,7 +305,7 @@ Amounts are sent as numbers with at most two decimals and returned as text. Date
 | `DELETE /finance/accounts/:id`        | `finance.update` | Refused for an account with transactions, or one that payments are posted to.                                                                                                                                                                |
 | `GET /finance/transactions`           | `finance.read`   | Optional `type`, `accountId`, `from`, `to`, `search`, `page`, `pageSize`. Newest first, void ones included.                                                                                                                                  |
 | `POST /finance/transactions`          | `finance.create` | Body: `type` (`INCOME`, `EXPENSE`, `TRANSFER`), `date`, `amount`, `accountId`, `moneyAccountId`, `description`; optional `taxAmount` (part of `amount`), `party`, `reference`, `requestId`. Repeating a `requestId` returns the first entry. |
-| `POST /finance/transactions/:id/void` | `finance.update` | Body: `reason`. Refused for the entry of a customer or supplier payment.                                                                                                                                                                     |
+| `POST /finance/transactions/:id/void` | `finance.update` | Body: `reason`. Refused for the entry of a customer or supplier payment; reverse the payment instead.                                                                                                                                        |
 
 ## Reports
 

@@ -16,8 +16,8 @@ It is a final-year capstone project and is still being built.
 | HR                | Works                 | Employees, designations, attendance, leave with approval and yearly limits, documents with files                       |
 | CRM               | Works                 | Leads, customers, contacts, opportunities, interactions, follow-ups                                                    |
 | Inventory         | Works                 | Products, categories, warehouses, suppliers, stock ledger, adjustments, transfers, low-stock alerts                    |
-| Sales             | Works                 | Quotation, order, stock reservation, invoice, payment                                                                  |
-| Purchasing        | Works                 | Request, approval, order, goods receipt, supplier bill, payment                                                        |
+| Sales             | Works                 | Quotation, order, stock reservation, invoice, payment and its reversal                                                 |
+| Purchasing        | Works                 | Request, approval, order, goods receipt, supplier bill, payment and its reversal                                       |
 | Finance           | Works                 | Accounts, income, expenses, transfers, unpaid invoices, profit for any period; payments are entered by themselves      |
 | Files             | Partly                | Upload, list and download through the API; the web app can only attach employee documents                              |
 | Notifications     | Works                 | Under the bell, with links: leave and purchase approvals, invoices and bills, payments, low stock. Not by email        |

@@ -116,7 +116,8 @@ stateDiagram-v2
 
 An invoice can be made once the order is confirmed. It moves from `ISSUED` to
 `PARTIALLY_PAID` to `PAID`, or to `VOID` while nothing is paid. An invoiced
-order cannot be cancelled until the invoice is voided.
+order cannot be cancelled until the invoice is voided. Reversing a payment moves
+the invoice back; supplier bills work the same, with `PENDING` for `ISSUED`.
 
 Purchasing. Stock arrives only with a goods receipt.
 
