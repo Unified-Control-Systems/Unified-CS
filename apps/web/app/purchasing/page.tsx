@@ -13,8 +13,17 @@ import {
 
 import { FromLink, tabFromLink, type PageLink } from "@/components/from-link";
 import { AppShell } from "@/components/layout/app-shell";
+import {
+  lineItem,
+  LineItems,
+  mergeLines,
+  priceOf,
+  type Line,
+} from "@/components/line-items";
 import { PagedSection } from "@/components/paged-section";
+import { PaymentList, type Payment } from "@/components/payment-list";
 import { PdfButton } from "@/components/pdf-button";
+import { ReceiveGoodsForm } from "@/components/receive-goods-form";
 import { RecordSelect } from "@/components/record-select";
 import {
   erpFetch,
@@ -37,13 +46,6 @@ interface Warehouse {
   name: string;
 }
 
-interface Product {
-  id: string;
-  sku: string;
-  name: string;
-  costPrice: string | number;
-}
-
 interface PurchaseRequest {
   id: string;
   requestNumber: string;
@@ -53,7 +55,8 @@ interface PurchaseRequest {
   items: {
     id: string;
     quantity: number;
-    product: { sku: string; name: string };
+    estimatedUnitCost: string | number;
+    product: { id: string; sku: string; name: string };
   }[];
 }
 
@@ -92,6 +95,7 @@ interface SupplierInvoice {
   totalAmount: string | number;
   paidAmount: string | number;
   supplier: { code: string; name: string };
+  payments?: Payment[];
 }
 
 type TabKey = "requests" | "orders" | "receipts" | "invoices";
@@ -154,19 +158,16 @@ function PurchasingScreen({ link }: { link: PageLink }) {
   const [permissions, setPermissions] = useState<string[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
 
-  const [prForm, setPrForm] = useState({
-    productId: "",
-    quantity: "10",
-    notes: "",
-  });
+  const [prForm, setPrForm] = useState({ notes: "" });
+  const [prLines, setPrLines] = useState<Line[]>([]);
   const [poForm, setPoForm] = useState({
     supplierId: "",
     warehouseId: "",
     purchaseRequestId: "",
-    productId: "",
-    quantityOrdered: "10",
     notes: "",
   });
+  const [poLines, setPoLines] = useState<Line[]>([]);
+  const [receiving, setReceiving] = useState<string | null>(null);
   const [paymentDrafts, setPaymentDrafts] = useState<Record<string, string>>(
     {},
   );
@@ -202,15 +203,14 @@ function PurchasingScreen({ link }: { link: PageLink }) {
         method: "POST",
         body: JSON.stringify({
           notes: prForm.notes || undefined,
-          items: [
-            {
-              productId: prForm.productId,
-              quantity: Number(prForm.quantity),
-            },
-          ],
+          items: prLines.map(({ productId, quantity }) => ({
+            productId,
+            quantity: Number(quantity),
+          })),
         }),
       });
-      setPrForm((prev) => ({ ...prev, notes: "" }));
+      setPrForm({ notes: "" });
+      setPrLines([]);
       reload();
     } catch (err) {
       setError(
@@ -253,15 +253,15 @@ function PurchasingScreen({ link }: { link: PageLink }) {
           warehouseId: poForm.warehouseId,
           purchaseRequestId: poForm.purchaseRequestId || undefined,
           notes: poForm.notes || undefined,
-          items: [
-            {
-              productId: poForm.productId,
-              quantityOrdered: Number(poForm.quantityOrdered),
-            },
-          ],
+          items: poLines.map((line) => ({
+            productId: line.productId,
+            quantityOrdered: Number(line.quantity),
+            unitCost: priceOf(line),
+          })),
         }),
       });
       setPoForm((prev) => ({ ...prev, notes: "", purchaseRequestId: "" }));
+      setPoLines([]);
       reload();
     } catch (err) {
       setError(
@@ -280,29 +280,6 @@ function PurchasingScreen({ link }: { link: PageLink }) {
     }
   }
 
-  async function handleReceiveFullOrder(po: PurchaseOrder) {
-    const items = po.items
-      .filter((i) => i.quantityOrdered > i.quantityReceived)
-      .map((i) => ({
-        purchaseOrderItemId: i.id,
-        quantityReceived: i.quantityOrdered - i.quantityReceived,
-      }));
-    if (items.length === 0) return;
-
-    setError(null);
-    try {
-      await erpFetch("purchasing/receipts", {
-        method: "POST",
-        body: JSON.stringify({ purchaseOrderId: po.id, items }),
-      });
-      reload();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to receive purchase order",
-      );
-    }
-  }
-
   async function handleCreateSupplierInvoice(poId: string) {
     setError(null);
     try {
@@ -318,6 +295,23 @@ function PurchasingScreen({ link }: { link: PageLink }) {
           ? err.message
           : "Failed to create supplier invoice",
       );
+    }
+  }
+
+  async function handleVoidBill(bill: SupplierInvoice) {
+    if (
+      !window.confirm(
+        `Cancel bill ${bill.invoiceNumber}? It becomes void, which cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await erpFetch(`purchasing/invoices/${bill.id}/void`, { method: "POST" });
+      reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to cancel bill");
     }
   }
 
@@ -469,35 +463,15 @@ function PurchasingScreen({ link }: { link: PageLink }) {
                     <h2 className="flex items-center gap-2 text-base font-semibold">
                       <Plus size={16} /> New Purchase Request
                     </h2>
-                    <RecordSelect<Product>
-                      required
-                      path="inventory/products"
-                      label="product"
-                      placeholder="Select product"
-                      value={prForm.productId}
-                      onChange={(productId) =>
-                        setPrForm({ ...prForm, productId })
-                      }
-                      describe={({ name, sku }) => `${name} (${sku})`}
+                    <LineItems
+                      lines={prLines}
+                      onChange={setPrLines}
                       refreshKey={version}
-                    />
-                    <input
-                      required
-                      type="number"
-                      min="1"
-                      placeholder="Quantity"
-                      value={prForm.quantity}
-                      onChange={(e) =>
-                        setPrForm({ ...prForm, quantity: e.target.value })
-                      }
-                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
                     />
                     <input
                       placeholder="Justification / Notes"
                       value={prForm.notes}
-                      onChange={(e) =>
-                        setPrForm({ ...prForm, notes: e.target.value })
-                      }
+                      onChange={(e) => setPrForm({ notes: e.target.value })}
                       className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
                     />
                     <button
@@ -558,11 +532,12 @@ function PurchasingScreen({ link }: { link: PageLink }) {
                               </button>
                             )}
                           {can("purchasing.receive") &&
+                            receiving !== po.id &&
                             (po.status === "SENT" ||
                               po.status === "PARTIALLY_RECEIVED") && (
                               <button
                                 type="button"
-                                onClick={() => void handleReceiveFullOrder(po)}
+                                onClick={() => setReceiving(po.id)}
                                 className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white"
                               >
                                 Receive Goods
@@ -582,6 +557,16 @@ function PurchasingScreen({ link }: { link: PageLink }) {
                               </button>
                             )}
                         </div>
+                        {receiving === po.id && (
+                          <ReceiveGoodsForm
+                            order={po}
+                            onSaved={() => {
+                              setReceiving(null);
+                              reload();
+                            }}
+                            onCancel={() => setReceiving(null)}
+                          />
+                        )}
                       </div>
                     ))}
                   </PagedSection>
@@ -628,39 +613,30 @@ function PurchasingScreen({ link }: { link: PageLink }) {
                       label="purchase request"
                       placeholder="Optional approved PR"
                       value={poForm.purchaseRequestId}
-                      onChange={(purchaseRequestId) =>
-                        setPoForm({ ...poForm, purchaseRequestId })
-                      }
+                      onChange={(purchaseRequestId, request) => {
+                        setPoForm({ ...poForm, purchaseRequestId });
+                        const requested = request?.items ?? [];
+                        setPoLines((lines) =>
+                          mergeLines(
+                            lines,
+                            requested.map((item) =>
+                              lineItem(
+                                item.product,
+                                item.quantity,
+                                item.estimatedUnitCost,
+                              ),
+                            ),
+                          ),
+                        );
+                      }}
                       describe={({ requestNumber }) => requestNumber}
                       refreshKey={version}
                     />
-                    <RecordSelect<Product>
-                      required
-                      path="inventory/products"
-                      label="product"
-                      placeholder="Select product"
-                      value={poForm.productId}
-                      onChange={(productId) =>
-                        setPoForm({ ...poForm, productId })
-                      }
-                      describe={({ name, costPrice }) =>
-                        `${name} (Cost ${money(costPrice)})`
-                      }
+                    <LineItems
+                      lines={poLines}
+                      onChange={setPoLines}
+                      price="costPrice"
                       refreshKey={version}
-                    />
-                    <input
-                      required
-                      type="number"
-                      min="1"
-                      placeholder="Quantity ordered"
-                      value={poForm.quantityOrdered}
-                      onChange={(e) =>
-                        setPoForm({
-                          ...poForm,
-                          quantityOrdered: e.target.value,
-                        })
-                      }
-                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
                     />
                     <button
                       type="submit"
@@ -761,9 +737,26 @@ function PurchasingScreen({ link }: { link: PageLink }) {
                                 >
                                   Pay Bill
                                 </button>
+                                {Number(inv.paidAmount) === 0 && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Cancel bill ${inv.invoiceNumber}`}
+                                    onClick={() => void handleVoidBill(inv)}
+                                    className="rounded-md border border-rose-500/30 px-2.5 py-1 text-xs text-rose-600 dark:text-rose-400"
+                                  >
+                                    Cancel bill
+                                  </button>
+                                )}
                               </>
                             )}
                         </div>
+                        <PaymentList
+                          payments={inv.payments}
+                          path="purchasing/payments"
+                          invoiceNumber={inv.invoiceNumber}
+                          canReverse={can("purchasing.create")}
+                          onReversed={reload}
+                        />
                       </div>
                     );
                   })}

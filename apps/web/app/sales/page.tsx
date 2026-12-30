@@ -12,7 +12,9 @@ import {
 
 import { FromLink, tabFromLink, type PageLink } from "@/components/from-link";
 import { AppShell } from "@/components/layout/app-shell";
+import { LineItems, priceOf, type Line } from "@/components/line-items";
 import { PagedSection } from "@/components/paged-section";
+import { PaymentList, type Payment } from "@/components/payment-list";
 import { PdfButton } from "@/components/pdf-button";
 import { RecordSelect } from "@/components/record-select";
 import {
@@ -27,13 +29,6 @@ import { usePagedList } from "@/lib/use-paged-list";
 interface Customer {
   id: string;
   name: string;
-}
-
-interface Product {
-  id: string;
-  sku: string;
-  name: string;
-  sellingPrice: string | number;
 }
 
 interface Warehouse {
@@ -80,6 +75,7 @@ interface SalesInvoice {
   paidAmount: string | number;
   customer: { id: string; name: string };
   salesOrder?: { orderNumber: string } | null;
+  payments?: Payment[];
 }
 
 type TabKey = "quotations" | "orders" | "invoices";
@@ -143,17 +139,15 @@ function SalesScreen({ link }: { link: PageLink }) {
 
   const [quoteForm, setQuoteForm] = useState({
     customerId: "",
-    productId: "",
-    quantity: "1",
     notes: "",
   });
+  const [quoteLines, setQuoteLines] = useState<Line[]>([]);
   const [orderForm, setOrderForm] = useState({
     customerId: "",
     warehouseId: "",
-    productId: "",
-    quantity: "1",
     notes: "",
   });
+  const [orderLines, setOrderLines] = useState<Line[]>([]);
   const [convertWarehouseId, setConvertWarehouseId] = useState("");
   const [paymentDrafts, setPaymentDrafts] = useState<Record<string, string>>(
     {},
@@ -192,15 +186,15 @@ function SalesScreen({ link }: { link: PageLink }) {
         body: JSON.stringify({
           customerId: quoteForm.customerId,
           notes: quoteForm.notes || undefined,
-          items: [
-            {
-              productId: quoteForm.productId,
-              quantity: Number(quoteForm.quantity),
-            },
-          ],
+          items: quoteLines.map((line) => ({
+            productId: line.productId,
+            quantity: Number(line.quantity),
+            unitPrice: priceOf(line),
+          })),
         }),
       });
       setQuoteForm((prev) => ({ ...prev, notes: "" }));
+      setQuoteLines([]);
       reload();
     } catch (err) {
       setError(
@@ -235,15 +229,15 @@ function SalesScreen({ link }: { link: PageLink }) {
           customerId: orderForm.customerId,
           warehouseId: orderForm.warehouseId,
           notes: orderForm.notes || undefined,
-          items: [
-            {
-              productId: orderForm.productId,
-              quantity: Number(orderForm.quantity),
-            },
-          ],
+          items: orderLines.map((line) => ({
+            productId: line.productId,
+            quantity: Number(line.quantity),
+            unitPrice: priceOf(line),
+          })),
         }),
       });
       setOrderForm((prev) => ({ ...prev, notes: "" }));
+      setOrderLines([]);
       reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create order");
@@ -458,30 +452,11 @@ function SalesScreen({ link }: { link: PageLink }) {
                       describe={({ name }) => name}
                       refreshKey={version}
                     />
-                    <RecordSelect<Product>
-                      required
-                      path="inventory/products"
-                      label="product"
-                      placeholder="Select product"
-                      value={quoteForm.productId}
-                      onChange={(productId) =>
-                        setQuoteForm({ ...quoteForm, productId })
-                      }
-                      describe={({ name, sellingPrice }) =>
-                        `${name} (${money(sellingPrice)})`
-                      }
+                    <LineItems
+                      lines={quoteLines}
+                      onChange={setQuoteLines}
+                      price="sellingPrice"
                       refreshKey={version}
-                    />
-                    <input
-                      required
-                      type="number"
-                      min="1"
-                      placeholder="Quantity"
-                      value={quoteForm.quantity}
-                      onChange={(e) =>
-                        setQuoteForm({ ...quoteForm, quantity: e.target.value })
-                      }
-                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
                     />
                     <input
                       placeholder="Notes"
@@ -624,30 +599,11 @@ function SalesScreen({ link }: { link: PageLink }) {
                         </option>
                       ))}
                     </select>
-                    <RecordSelect<Product>
-                      required
-                      path="inventory/products"
-                      label="product"
-                      placeholder="Select product"
-                      value={orderForm.productId}
-                      onChange={(productId) =>
-                        setOrderForm({ ...orderForm, productId })
-                      }
-                      describe={({ name, sellingPrice }) =>
-                        `${name} (${money(sellingPrice)})`
-                      }
+                    <LineItems
+                      lines={orderLines}
+                      onChange={setOrderLines}
+                      price="sellingPrice"
                       refreshKey={version}
-                    />
-                    <input
-                      required
-                      type="number"
-                      min="1"
-                      placeholder="Quantity"
-                      value={orderForm.quantity}
-                      onChange={(e) =>
-                        setOrderForm({ ...orderForm, quantity: e.target.value })
-                      }
-                      className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
                     />
                     <input
                       placeholder="Order notes"
@@ -746,6 +702,13 @@ function SalesScreen({ link }: { link: PageLink }) {
                             />
                           )}
                         </div>
+                        <PaymentList
+                          payments={inv.payments}
+                          path="sales/payments"
+                          invoiceNumber={inv.invoiceNumber}
+                          canReverse={can("sales.invoice")}
+                          onReversed={reload}
+                        />
                       </div>
                     );
                   })}

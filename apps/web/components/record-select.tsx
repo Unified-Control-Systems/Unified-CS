@@ -30,7 +30,8 @@ export function RecordSelect<T extends { id: string }>({
   /** The entry for no choice. */
   placeholder: string;
   value: string;
-  onChange: (id: string) => void;
+  /** The record is null when the choice is taken back. */
+  onChange: (id: string, record: T | null) => void;
   describe: (record: T) => string;
   required?: boolean;
   refreshKey?: number;
@@ -73,10 +74,10 @@ export function RecordSelect<T extends { id: string }>({
         required={required}
         value={value}
         onChange={(event) => {
-          setChosen(
-            records.find(({ id }) => id === event.target.value) ?? null,
-          );
-          onChange(event.target.value);
+          const id = event.target.value;
+          const record = records.find((candidate) => candidate.id === id);
+          setChosen(record ?? null);
+          onChange(id, record ?? null);
         }}
         className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-background px-3 py-2 text-sm"
       >

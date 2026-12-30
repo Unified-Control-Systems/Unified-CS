@@ -273,6 +273,7 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Receive Goods/i }));
+    await user.click(screen.getByRole('button', { name: 'Save receipt' }));
     await waitFor(() => {
       expect(mockErpFetch).toHaveBeenCalledWith('purchasing/receipts', {
         method: 'POST',
