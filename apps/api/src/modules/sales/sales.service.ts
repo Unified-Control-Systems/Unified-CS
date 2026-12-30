@@ -1,3 +1,5 @@
+import type { ListDto } from '../../common/paging/paging.dto.js';
+import { matchWords, pageArgs, toPage } from '../../common/paging/paging.js';
 import {
   BadRequestException,
   ConflictException,
@@ -29,6 +31,9 @@ import {
   RecordCustomerPaymentDto,
   SalesLineItemInputDto,
   UpdateQuotationDto,
+  ListQuotationsDto,
+  ListSalesOrdersDto,
+  ListSalesInvoicesDto,
 } from './dto/sales.dto.js';
 
 function roundMoney(value: number): number {
@@ -140,20 +145,38 @@ export class SalesService {
   // Quotations
   // ---------------------------------------------------------------------------
 
-  async findAllQuotations(organizationId: string) {
-    return this.prisma.quotation.findMany({
-      where: { organizationId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        customer: { select: { id: true, name: true, email: true } },
-        opportunity: { select: { id: true, title: true } },
-        items: {
-          include: {
-            product: { select: { id: true, sku: true, name: true } },
+  async findAllQuotations(organizationId: string, query: ListQuotationsDto) {
+    const where: Prisma.QuotationWhereInput = {
+      organizationId,
+      ...(query.status && { status: query.status }),
+      AND: matchWords<Prisma.QuotationWhereInput>(query.search, (contains) => [
+        { quotationNumber: contains },
+        { customer: { name: contains } },
+      ]),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.quotation.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          customer: { select: { id: true, name: true, email: true } },
+          // Tells whether it was already turned into an order.
+          salesOrders: {
+            where: { status: { not: 'CANCELLED' } },
+            select: { id: true, orderNumber: true },
+          },
+          opportunity: { select: { id: true, title: true } },
+          items: {
+            include: {
+              product: { select: { id: true, sku: true, name: true } },
+            },
           },
         },
-      },
-    });
+      }),
+      this.prisma.quotation.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createQuotation(
@@ -374,32 +397,45 @@ export class SalesService {
   // Sales Orders & Stock Reservation Lifecycle
   // ---------------------------------------------------------------------------
 
-  async findAllSalesOrders(organizationId: string) {
-    return this.prisma.salesOrder.findMany({
-      where: { organizationId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        customer: { select: { id: true, name: true, email: true } },
-        warehouse: { select: { id: true, code: true, name: true } },
-        items: {
-          include: {
-            product: { select: { id: true, sku: true, name: true } },
+  async findAllSalesOrders(organizationId: string, query: ListSalesOrdersDto) {
+    const where: Prisma.SalesOrderWhereInput = {
+      organizationId,
+      ...(query.status && { status: query.status }),
+      AND: matchWords<Prisma.SalesOrderWhereInput>(query.search, (contains) => [
+        { orderNumber: contains },
+        { customer: { name: contains } },
+      ]),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.salesOrder.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          customer: { select: { id: true, name: true, email: true } },
+          warehouse: { select: { id: true, code: true, name: true } },
+          items: {
+            include: {
+              product: { select: { id: true, sku: true, name: true } },
+            },
+          },
+          reservations: {
+            select: { id: true, productId: true, quantity: true, status: true },
+          },
+          invoices: {
+            select: {
+              id: true,
+              invoiceNumber: true,
+              status: true,
+              totalAmount: true,
+              paidAmount: true,
+            },
           },
         },
-        reservations: {
-          select: { id: true, productId: true, quantity: true, status: true },
-        },
-        invoices: {
-          select: {
-            id: true,
-            invoiceNumber: true,
-            status: true,
-            totalAmount: true,
-            paidAmount: true,
-          },
-        },
-      },
-    });
+      }),
+      this.prisma.salesOrder.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createSalesOrder(
@@ -719,18 +755,34 @@ export class SalesService {
   // Sales Invoices & Customer Payments
   // ---------------------------------------------------------------------------
 
-  async findAllInvoices(organizationId: string) {
-    return this.prisma.salesInvoice.findMany({
-      where: { organizationId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        customer: { select: { id: true, name: true, email: true } },
-        salesOrder: { select: { id: true, orderNumber: true, status: true } },
-        payments: {
-          orderBy: { paidAt: 'desc' },
+  async findAllInvoices(organizationId: string, query: ListSalesInvoicesDto) {
+    const where: Prisma.SalesInvoiceWhereInput = {
+      organizationId,
+      ...(query.status && { status: query.status }),
+      AND: matchWords<Prisma.SalesInvoiceWhereInput>(
+        query.search,
+        (contains) => [
+          { invoiceNumber: contains },
+          { customer: { name: contains } },
+        ],
+      ),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.salesInvoice.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          customer: { select: { id: true, name: true, email: true } },
+          salesOrder: { select: { id: true, orderNumber: true, status: true } },
+          payments: {
+            orderBy: { paidAt: 'desc' },
+          },
         },
-      },
-    });
+      }),
+      this.prisma.salesInvoice.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   /** The caller must hold the lock on the sales order row. */
@@ -990,14 +1042,30 @@ export class SalesService {
     return result;
   }
 
-  async findAllPayments(organizationId: string) {
-    return this.prisma.customerPayment.findMany({
-      where: { organizationId },
-      orderBy: { paidAt: 'desc' },
-      include: {
-        customer: { select: { id: true, name: true } },
-        invoice: { select: { id: true, invoiceNumber: true, status: true } },
-      },
-    });
+  async findAllPayments(organizationId: string, query: ListDto) {
+    const where: Prisma.CustomerPaymentWhereInput = {
+      organizationId,
+      AND: matchWords<Prisma.CustomerPaymentWhereInput>(
+        query.search,
+        (contains) => [
+          { paymentNumber: contains },
+          { reference: contains },
+          { customer: { name: contains } },
+        ],
+      ),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.customerPayment.findMany({
+        where,
+        orderBy: [{ paidAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          customer: { select: { id: true, name: true } },
+          invoice: { select: { id: true, invoiceNumber: true, status: true } },
+        },
+      }),
+      this.prisma.customerPayment.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 }

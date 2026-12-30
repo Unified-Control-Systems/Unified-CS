@@ -1,3 +1,5 @@
+import type { ListDto } from '../../common/paging/paging.dto.js';
+import { matchWords, pageArgs, toPage } from '../../common/paging/paging.js';
 import {
   BadRequestException,
   ConflictException,
@@ -6,6 +8,7 @@ import {
 } from '@nestjs/common';
 
 import {
+  Prisma,
   StockMovementType,
   StockTransferStatus,
 } from '../../generated/prisma/client.js';
@@ -20,12 +23,14 @@ import {
   CreateStockTransferDto,
   CreateSupplierDto,
   CreateWarehouseDto,
+  ListProductsDto,
   StockMovementQueryDto,
   StockQueryDto,
   UpdateCategoryDto,
   UpdateProductDto,
   UpdateSupplierDto,
   UpdateWarehouseDto,
+  ListTransfersDto,
 } from './dto/inventory.dto.js';
 import { StockLedgerService } from './stock-ledger.service.js';
 
@@ -155,41 +160,39 @@ export class InventoryService {
   // Products
   // ---------------------------------------------------------------------------
 
-  async findAllProducts(
-    organizationId: string,
-    filters?: { search?: string; categoryId?: string; activeOnly?: boolean },
-  ) {
-    const search = filters?.search?.trim();
-    return this.prisma.product.findMany({
-      where: {
-        organizationId,
-        ...(filters?.categoryId ? { categoryId: filters.categoryId } : {}),
-        ...(filters?.activeOnly ? { isActive: true } : {}),
-        ...(search
-          ? {
-              OR: [
-                { name: { contains: search, mode: 'insensitive' } },
-                { sku: { contains: search, mode: 'insensitive' } },
-                { barcode: { contains: search, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
-      },
-      orderBy: { name: 'asc' },
-      include: {
-        category: { select: { id: true, name: true, code: true } },
-        stocks: {
-          select: {
-            id: true,
-            warehouseId: true,
-            quantityOnHand: true,
-            quantityReserved: true,
-            reorderLevel: true,
-            warehouse: { select: { id: true, name: true, code: true } },
+  async findAllProducts(organizationId: string, query: ListProductsDto) {
+    const where: Prisma.ProductWhereInput = {
+      organizationId,
+      ...(query.categoryId && { categoryId: query.categoryId }),
+      ...(query.activeOnly === 'true' && { isActive: true }),
+      AND: matchWords<Prisma.ProductWhereInput>(query.search, (contains) => [
+        { name: contains },
+        { sku: contains },
+        { barcode: contains },
+      ]),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.product.findMany({
+        where,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          category: { select: { id: true, name: true, code: true } },
+          stocks: {
+            select: {
+              id: true,
+              warehouseId: true,
+              quantityOnHand: true,
+              quantityReserved: true,
+              reorderLevel: true,
+              warehouse: { select: { id: true, name: true, code: true } },
+            },
           },
         },
-      },
-    });
+      }),
+      this.prisma.product.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async findProductById(organizationId: string, id: string) {
@@ -430,11 +433,25 @@ export class InventoryService {
   // Suppliers
   // ---------------------------------------------------------------------------
 
-  async findAllSuppliers(organizationId: string) {
-    return this.prisma.supplier.findMany({
-      where: { organizationId },
-      orderBy: { name: 'asc' },
-    });
+  async findAllSuppliers(organizationId: string, query: ListDto) {
+    const where: Prisma.SupplierWhereInput = {
+      organizationId,
+      AND: matchWords<Prisma.SupplierWhereInput>(query.search, (contains) => [
+        { name: contains },
+        { code: contains },
+        { contactName: contains },
+        { email: contains },
+      ]),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.supplier.findMany({
+        where,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        ...pageArgs(query),
+      }),
+      this.prisma.supplier.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createSupplier(organizationId: string, dto: CreateSupplierDto) {
@@ -495,87 +512,134 @@ export class InventoryService {
   // ---------------------------------------------------------------------------
 
   async findStockLevels(organizationId: string, query: StockQueryDto) {
-    const rows = await this.prisma.stock.findMany({
-      where: {
-        organizationId,
-        ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
-        ...(query.productId ? { productId: query.productId } : {}),
-      },
-      include: {
-        product: {
-          select: {
-            id: true,
-            sku: true,
-            name: true,
-            unitOfMeasure: true,
-            reorderLevel: true,
-            isActive: true,
+    const where: Prisma.StockWhereInput = {
+      organizationId,
+      ...(query.warehouseId && { warehouseId: query.warehouseId }),
+      ...(query.productId && { productId: query.productId }),
+      ...(query.lowStockOnly === 'true' && {
+        id: { in: await this.findLowStockIds(organizationId) },
+      }),
+      AND: matchWords<Prisma.StockWhereInput>(query.search, (contains) => [
+        { product: { name: contains } },
+        { product: { sku: contains } },
+        { warehouse: { name: contains } },
+      ]),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.stock.findMany({
+        where,
+        include: {
+          product: {
+            select: {
+              id: true,
+              sku: true,
+              name: true,
+              unitOfMeasure: true,
+              reorderLevel: true,
+              isActive: true,
+            },
+          },
+          warehouse: {
+            select: { id: true, name: true, code: true, isDefault: true },
           },
         },
-        warehouse: {
-          select: { id: true, name: true, code: true, isDefault: true },
-        },
-      },
-      orderBy: [{ warehouse: { name: 'asc' } }, { product: { name: 'asc' } }],
-    });
+        orderBy: [
+          { warehouse: { name: 'asc' } },
+          { product: { name: 'asc' } },
+          { id: 'asc' },
+        ],
+        ...pageArgs(query),
+      }),
+      this.prisma.stock.count({ where }),
+    ]);
 
-    const mapped = rows.map((row) => {
+    const items = rows.map((row) => {
       const quantityAvailable = row.quantityOnHand - row.quantityReserved;
       const effectiveReorderLevel =
         row.reorderLevel ?? row.product.reorderLevel;
-      const isLowStock =
-        effectiveReorderLevel > 0 && quantityAvailable <= effectiveReorderLevel;
       return {
         ...row,
         quantityAvailable,
         effectiveReorderLevel,
-        isLowStock,
+        isLowStock:
+          effectiveReorderLevel > 0 &&
+          quantityAvailable <= effectiveReorderLevel,
       };
     });
-
-    if (query.lowStockOnly === 'true') {
-      return mapped.filter((item) => item.isLowStock);
-    }
-
-    return mapped;
+    return toPage(items, total, query);
   }
 
-  async findLowStockAlerts(organizationId: string) {
-    return this.findStockLevels(organizationId, { lowStockOnly: 'true' });
+  /** Compares columns of two tables, which a Prisma filter cannot do. */
+  private async findLowStockIds(organizationId: string): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT s."id"
+      FROM "Stock" s JOIN "Product" p ON p."id" = s."productId"
+      WHERE s."organizationId" = ${organizationId}::uuid
+        AND COALESCE(s."reorderLevel", p."reorderLevel") > 0
+        AND s."quantityOnHand" - s."quantityReserved" <= COALESCE(s."reorderLevel", p."reorderLevel")`;
+    return rows.map(({ id }) => id);
   }
 
   async findStockMovements(
     organizationId: string,
     query: StockMovementQueryDto,
   ) {
-    return this.prisma.stockMovement.findMany({
-      where: {
-        organizationId,
-        ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
-        ...(query.productId ? { productId: query.productId } : {}),
-        ...(query.type ? { type: query.type } : {}),
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 150,
-      include: {
-        product: { select: { id: true, sku: true, name: true } },
-        warehouse: { select: { id: true, code: true, name: true } },
-        createdBy: { select: { id: true, firstName: true, lastName: true } },
-      },
-    });
+    const where: Prisma.StockMovementWhereInput = {
+      organizationId,
+      ...(query.warehouseId && { warehouseId: query.warehouseId }),
+      ...(query.productId && { productId: query.productId }),
+      ...(query.type && { type: query.type }),
+      AND: matchWords<Prisma.StockMovementWhereInput>(
+        query.search,
+        (contains) => [
+          { product: { name: contains } },
+          { product: { sku: contains } },
+          { warehouse: { name: contains } },
+        ],
+      ),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.stockMovement.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          product: { select: { id: true, sku: true, name: true } },
+          warehouse: { select: { id: true, code: true, name: true } },
+          createdBy: { select: { id: true, firstName: true, lastName: true } },
+        },
+      }),
+      this.prisma.stockMovement.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
-  async findAdjustments(organizationId: string) {
-    return this.prisma.stockAdjustment.findMany({
-      where: { organizationId },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-      include: {
-        product: { select: { id: true, sku: true, name: true } },
-        warehouse: { select: { id: true, code: true, name: true } },
-        adjustedBy: { select: { id: true, firstName: true, lastName: true } },
-      },
-    });
+  async findAdjustments(organizationId: string, query: ListDto) {
+    const where: Prisma.StockAdjustmentWhereInput = {
+      organizationId,
+      AND: matchWords<Prisma.StockAdjustmentWhereInput>(
+        query.search,
+        (contains) => [
+          { product: { name: contains } },
+          { product: { sku: contains } },
+          { warehouse: { name: contains } },
+        ],
+      ),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.stockAdjustment.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          product: { select: { id: true, sku: true, name: true } },
+          warehouse: { select: { id: true, code: true, name: true } },
+          adjustedBy: { select: { id: true, firstName: true, lastName: true } },
+        },
+      }),
+      this.prisma.stockAdjustment.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createAdjustment(
@@ -637,21 +701,40 @@ export class InventoryService {
     });
   }
 
-  async findTransfers(organizationId: string) {
-    return this.prisma.stockTransfer.findMany({
-      where: { organizationId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        fromWarehouse: { select: { id: true, code: true, name: true } },
-        toWarehouse: { select: { id: true, code: true, name: true } },
-        initiatedBy: { select: { id: true, firstName: true, lastName: true } },
-        items: {
-          include: {
-            product: { select: { id: true, sku: true, name: true } },
+  async findTransfers(organizationId: string, query: ListTransfersDto) {
+    const where: Prisma.StockTransferWhereInput = {
+      organizationId,
+      ...(query.status && { status: query.status }),
+      AND: matchWords<Prisma.StockTransferWhereInput>(
+        query.search,
+        (contains) => [
+          { transferNumber: contains },
+          { fromWarehouse: { name: contains } },
+          { toWarehouse: { name: contains } },
+        ],
+      ),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.stockTransfer.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          fromWarehouse: { select: { id: true, code: true, name: true } },
+          toWarehouse: { select: { id: true, code: true, name: true } },
+          initiatedBy: {
+            select: { id: true, firstName: true, lastName: true },
+          },
+          items: {
+            include: {
+              product: { select: { id: true, sku: true, name: true } },
+            },
           },
         },
-      },
-    });
+      }),
+      this.prisma.stockTransfer.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createTransfer(
@@ -691,7 +774,8 @@ export class InventoryService {
           },
         },
       });
-      const available = (stock?.quantityOnHand ?? 0) - (stock?.quantityReserved ?? 0);
+      const available =
+        (stock?.quantityOnHand ?? 0) - (stock?.quantityReserved ?? 0);
       if (available < item.quantity) {
         throw new BadRequestException(
           `Insufficient available stock in source warehouse for product ${item.productId}`,

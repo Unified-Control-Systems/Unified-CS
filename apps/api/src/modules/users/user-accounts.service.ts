@@ -1,3 +1,5 @@
+import type { PageDto } from '../../common/paging/paging.dto.js';
+import { pageArgs, toPage } from '../../common/paging/paging.js';
 import {
   ConflictException,
   ForbiddenException,
@@ -24,7 +26,6 @@ import type {
   InviteUserDto,
   UpdateUserDto,
 } from './dto/manage-users.dto.js';
-import type { PageDto } from './dto/list-users.dto.js';
 import { UsersService } from './users.service.js';
 
 /**
@@ -270,11 +271,7 @@ export class UserAccountsService {
   }
 
   /** What the user did, newest first. */
-  async findActivity(
-    organizationId: string,
-    userId: string,
-    { page, pageSize }: PageDto,
-  ) {
+  async findActivity(organizationId: string, userId: string, query: PageDto) {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, organizationId },
       select: { id: true },
@@ -286,8 +283,7 @@ export class UserAccountsService {
       this.prisma.auditLog.findMany({
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        ...pageArgs(query),
         select: {
           id: true,
           action: true,
@@ -300,13 +296,7 @@ export class UserAccountsService {
       this.prisma.auditLog.count({ where }),
     ]);
 
-    return {
-      items,
-      total,
-      page,
-      pageSize,
-      totalPages: Math.max(1, Math.ceil(total / pageSize)),
-    };
+    return toPage(items, total, query);
   }
 
   /**

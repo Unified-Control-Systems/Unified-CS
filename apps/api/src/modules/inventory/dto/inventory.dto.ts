@@ -1,3 +1,4 @@
+import { ListDto } from '../../../common/paging/paging.dto.js';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -5,6 +6,7 @@ import {
   IsBoolean,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -20,6 +22,7 @@ import {
 import {
   StockAdjustmentReason,
   StockMovementType,
+  StockTransferStatus,
 } from '../../../generated/prisma/client.js';
 
 export class CreateCategoryDto {
@@ -360,7 +363,18 @@ export class CreateStockTransferDto {
   items!: StockTransferItemInputDto[];
 }
 
-export class StockQueryDto {
+export class ListProductsDto extends ListDto {
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string;
+
+  /** `true` leaves out inactive products. */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  activeOnly?: string;
+}
+
+export class StockQueryDto extends ListDto {
   @IsOptional()
   @IsUUID()
   warehouseId?: string;
@@ -369,12 +383,13 @@ export class StockQueryDto {
   @IsUUID()
   productId?: string;
 
+  /** `true` keeps only stock at or below its reorder level. */
   @IsOptional()
-  @IsString()
+  @IsIn(['true', 'false'])
   lowStockOnly?: string;
 }
 
-export class StockMovementQueryDto {
+export class StockMovementQueryDto extends ListDto {
   @IsOptional()
   @IsUUID()
   warehouseId?: string;
@@ -386,4 +401,10 @@ export class StockMovementQueryDto {
   @IsOptional()
   @IsEnum(StockMovementType)
   type?: StockMovementType;
+}
+
+export class ListTransfersDto extends ListDto {
+  @IsOptional()
+  @IsEnum(StockTransferStatus)
+  status?: StockTransferStatus;
 }

@@ -1,3 +1,4 @@
+import { ListDto } from '../../common/paging/paging.dto.js';
 import {
   Body,
   Controller,
@@ -5,6 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -23,6 +25,9 @@ import {
   CreateSupplierInvoiceDto,
   RecordSupplierPaymentDto,
   RejectPurchaseRequestDto,
+  ListPurchaseRequestsDto,
+  ListPurchaseOrdersDto,
+  ListSupplierInvoicesDto,
 } from './dto/purchasing.dto.js';
 import { PurchasingService } from './purchasing.service.js';
 
@@ -38,8 +43,14 @@ export class PurchasingController {
   // Purchase Requests & Approvals
   @Get('requests')
   @RequirePermissions('purchasing.read')
-  findAllRequests(@Req() req: AuthenticatedRequest) {
-    return this.purchasingService.findAllRequests(req.user.organizationId);
+  findAllRequests(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListPurchaseRequestsDto,
+  ) {
+    return this.purchasingService.findAllRequests(
+      req.user.organizationId,
+      query,
+    );
   }
 
   @Post('requests')
@@ -95,8 +106,11 @@ export class PurchasingController {
   // Purchase Orders
   @Get('orders')
   @RequirePermissions('purchasing.read')
-  findAllOrders(@Req() req: AuthenticatedRequest) {
-    return this.purchasingService.findAllOrders(req.user.organizationId);
+  findAllOrders(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListPurchaseOrdersDto,
+  ) {
+    return this.purchasingService.findAllOrders(req.user.organizationId, query);
   }
 
   @Post('orders')
@@ -133,8 +147,11 @@ export class PurchasingController {
   // Goods Receipts
   @Get('receipts')
   @RequirePermissions('purchasing.read')
-  findAllReceipts(@Req() req: AuthenticatedRequest) {
-    return this.purchasingService.findAllReceipts(req.user.organizationId);
+  findAllReceipts(@Req() req: AuthenticatedRequest, @Query() query: ListDto) {
+    return this.purchasingService.findAllReceipts(
+      req.user.organizationId,
+      query,
+    );
   }
 
   @Post('receipts')
@@ -153,8 +170,14 @@ export class PurchasingController {
   // Supplier Invoices & Payments
   @Get('invoices')
   @RequirePermissions('purchasing.read')
-  findAllInvoices(@Req() req: AuthenticatedRequest) {
-    return this.purchasingService.findAllInvoices(req.user.organizationId);
+  findAllInvoices(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListSupplierInvoicesDto,
+  ) {
+    return this.purchasingService.findAllInvoices(
+      req.user.organizationId,
+      query,
+    );
   }
 
   @Post('invoices')
@@ -187,7 +210,10 @@ export class PurchasingController {
 
   @Get('payments')
   @RequirePermissions('purchasing.read')
-  findAllPayments(@Req() req: AuthenticatedRequest) {
-    return this.purchasingService.findAllPayments(req.user.organizationId);
+  findAllPayments(@Req() req: AuthenticatedRequest, @Query() query: ListDto) {
+    return this.purchasingService.findAllPayments(
+      req.user.organizationId,
+      query,
+    );
   }
 }

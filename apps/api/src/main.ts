@@ -1,27 +1,14 @@
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module.js';
-import { ValidationPipe } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { getTrustProxySetting } from './common/rate-limit/client-ip.js';
+
+import { AppModule } from './app.module.js';
+import { areApiDocsEnabled, serveApiDocs } from './common/api-docs/api-docs.js';
+import { configureApp } from './configure-app.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-
-  app.set('trust proxy', getTrustProxySetting());
-
-  app.useGlobalPipes(
-  new ValidationPipe({
-    whitelist: true,
-    transform: true,
-  }),
-);
-
-  app.enableCors({
-    origin: 'http://localhost:3000',
-  });
-
-  app.setGlobalPrefix('api/v1');
-
+  configureApp(app);
+  if (areApiDocsEnabled()) serveApiDocs(app);
   await app.listen(process.env.PORT ?? 4000);
 }
 

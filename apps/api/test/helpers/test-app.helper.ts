@@ -1,9 +1,11 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test, TestingModule } from '@nestjs/testing';
 import bcrypt from 'bcrypt';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../../src/app.module.js';
+import { configureApp } from '../../src/configure-app.js';
 import { PrismaService } from '../../src/common/database/prisma.service.js';
 import { QueuesService } from '../../src/common/queues/queues.service.js';
 import { RedisService } from '../../src/common/redis/redis.service.js';
@@ -16,22 +18,15 @@ export interface IntegrationTestContext {
 }
 
 /**
- * Boots the NestJS application with the same global prefix and ValidationPipe
- * configuration used in production (`src/main.ts`).
+ * Boots the NestJS application as in production.
  */
 export async function createIntegrationTestApp(): Promise<IntegrationTestContext> {
   const moduleFixture: TestingModule = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
 
-  const app = moduleFixture.createNestApplication<INestApplication<App>>();
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-    }),
-  );
-  app.setGlobalPrefix('api/v1');
+  const app = moduleFixture.createNestApplication<NestExpressApplication>();
+  configureApp(app);
 
   await app.init();
 

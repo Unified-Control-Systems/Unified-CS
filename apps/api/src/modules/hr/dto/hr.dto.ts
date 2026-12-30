@@ -1,3 +1,4 @@
+import { ListDto } from '../../../common/paging/paging.dto.js';
 import {
   IsBoolean,
   IsDateString,
@@ -15,6 +16,7 @@ import {
   EmployeeStatus,
   EmploymentType,
   LeaveType,
+  LeaveStatus,
 } from '../../../generated/prisma/client.js';
 
 export class CreateDesignationDto {
@@ -243,4 +245,16 @@ export class CreateEmployeeDocumentDto {
   @IsString()
   @MaxLength(500)
   notes?: string;
+}
+
+export class ListEmployeesDto extends ListDto {
+  @IsOptional()
+  @IsEnum(EmployeeStatus)
+  status?: EmployeeStatus;
+}
+
+export class ListLeavesDto extends ListDto {
+  @IsOptional()
+  @IsEnum(LeaveStatus)
+  status?: LeaveStatus;
 }

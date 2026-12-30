@@ -1,3 +1,4 @@
+import { ListDto } from '../../../common/paging/paging.dto.js';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -19,6 +20,7 @@ import {
   PaymentMethod,
   QuotationStatus,
   SalesInvoiceStatus,
+  SalesOrderStatus,
 } from '../../../generated/prisma/client.js';
 
 export class SalesLineItemInputDto {
@@ -187,4 +189,22 @@ export class RecordCustomerPaymentDto {
   @IsString()
   @MaxLength(400)
   notes?: string;
+}
+
+export class ListQuotationsDto extends ListDto {
+  @IsOptional()
+  @IsEnum(QuotationStatus)
+  status?: QuotationStatus;
+}
+
+export class ListSalesOrdersDto extends ListDto {
+  @IsOptional()
+  @IsEnum(SalesOrderStatus)
+  status?: SalesOrderStatus;
+}
+
+export class ListSalesInvoicesDto extends ListDto {
+  @IsOptional()
+  @IsEnum(SalesInvoiceStatus)
+  status?: SalesInvoiceStatus;
 }

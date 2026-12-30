@@ -1,3 +1,6 @@
+import type { Prisma } from '../../generated/prisma/client.js';
+import type { ListDto } from '../../common/paging/paging.dto.js';
+import { matchWords, type Page, pageArgs, toPage } from '../../common/paging/paging.js';
 import {
   BadRequestException,
   Inject,
@@ -160,13 +163,27 @@ export class FilesService {
     return serializeFile(record);
   }
 
-  async findAll(user: AuthorizationUser): Promise<SerializedFileRecord[]> {
-    const records = await this.prisma.file.findMany({
-      where: await this.visibleTo(user),
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
-    return records.map(serializeFile);
+  async findAll(
+    user: AuthorizationUser,
+    query: ListDto,
+  ): Promise<Page<SerializedFileRecord>> {
+    const where: Prisma.FileWhereInput = {
+      AND: [
+        await this.visibleTo(user),
+        ...matchWords<Prisma.FileWhereInput>(query.search, (contains) => [
+          { name: contains },
+        ]),
+      ],
+    };
+    const [records, total] = await Promise.all([
+      this.prisma.file.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+      }),
+      this.prisma.file.count({ where }),
+    ]);
+    return toPage(records.map(serializeFile), total, query);
   }
 
   async getDownloadStream(

@@ -1,3 +1,4 @@
+import { ListDto } from '../../common/paging/paging.dto.js';
 import {
   Body,
   Controller,
@@ -7,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -32,6 +34,8 @@ import {
   UpdateFollowUpDto,
   UpdateLeadDto,
   UpdateOpportunityDto,
+  ListLeadsDto,
+  ListOpportunitiesDto,
 } from './dto/crm.dto.js';
 
 interface AuthenticatedRequest extends Request {
@@ -46,8 +50,8 @@ export class CrmController {
   // Leads
   @Get('leads')
   @RequirePermissions('crm.read')
-  findAllLeads(@Req() req: AuthenticatedRequest) {
-    return this.crmService.findAllLeads(req.user.organizationId);
+  findAllLeads(@Req() req: AuthenticatedRequest, @Query() query: ListLeadsDto) {
+    return this.crmService.findAllLeads(req.user.organizationId, query);
   }
 
   @Post('leads')
@@ -91,8 +95,8 @@ export class CrmController {
   // Customers
   @Get('customers')
   @RequirePermissions('crm.read')
-  findAllCustomers(@Req() req: AuthenticatedRequest) {
-    return this.crmService.findAllCustomers(req.user.organizationId);
+  findAllCustomers(@Req() req: AuthenticatedRequest, @Query() query: ListDto) {
+    return this.crmService.findAllCustomers(req.user.organizationId, query);
   }
 
   @Post('customers')
@@ -126,8 +130,8 @@ export class CrmController {
   // Contacts
   @Get('contacts')
   @RequirePermissions('crm.read')
-  findAllContacts(@Req() req: AuthenticatedRequest) {
-    return this.crmService.findAllContacts(req.user.organizationId);
+  findAllContacts(@Req() req: AuthenticatedRequest, @Query() query: ListDto) {
+    return this.crmService.findAllContacts(req.user.organizationId, query);
   }
 
   @Post('contacts')
@@ -161,8 +165,11 @@ export class CrmController {
   // Opportunities
   @Get('opportunities')
   @RequirePermissions('crm.read')
-  findAllOpportunities(@Req() req: AuthenticatedRequest) {
-    return this.crmService.findAllOpportunities(req.user.organizationId);
+  findAllOpportunities(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListOpportunitiesDto,
+  ) {
+    return this.crmService.findAllOpportunities(req.user.organizationId, query);
   }
 
   @Post('opportunities')
@@ -200,8 +207,11 @@ export class CrmController {
   // Interactions
   @Get('interactions')
   @RequirePermissions('crm.read')
-  findAllInteractions(@Req() req: AuthenticatedRequest) {
-    return this.crmService.findAllInteractions(req.user.organizationId);
+  findAllInteractions(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListDto,
+  ) {
+    return this.crmService.findAllInteractions(req.user.organizationId, query);
   }
 
   @Post('interactions')
@@ -220,8 +230,8 @@ export class CrmController {
   // Follow-ups
   @Get('follow-ups')
   @RequirePermissions('crm.read')
-  findAllFollowUps(@Req() req: AuthenticatedRequest) {
-    return this.crmService.findAllFollowUps(req.user.organizationId);
+  findAllFollowUps(@Req() req: AuthenticatedRequest, @Query() query: ListDto) {
+    return this.crmService.findAllFollowUps(req.user.organizationId, query);
   }
 
   @Post('follow-ups')

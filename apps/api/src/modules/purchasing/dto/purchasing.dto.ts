@@ -1,3 +1,4 @@
+import { ListDto } from '../../../common/paging/paging.dto.js';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -14,7 +15,12 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-import { PaymentMethod } from '../../../generated/prisma/client.js';
+import {
+  PaymentMethod,
+  PurchaseRequestStatus,
+  PurchaseOrderStatus,
+  SupplierInvoiceStatus,
+} from '../../../generated/prisma/client.js';
 
 export class PurchaseRequestItemInputDto {
   @IsUUID()
@@ -182,4 +188,22 @@ export class RecordSupplierPaymentDto {
   @IsString()
   @MaxLength(400)
   notes?: string;
+}
+
+export class ListPurchaseRequestsDto extends ListDto {
+  @IsOptional()
+  @IsEnum(PurchaseRequestStatus)
+  status?: PurchaseRequestStatus;
+}
+
+export class ListPurchaseOrdersDto extends ListDto {
+  @IsOptional()
+  @IsEnum(PurchaseOrderStatus)
+  status?: PurchaseOrderStatus;
+}
+
+export class ListSupplierInvoicesDto extends ListDto {
+  @IsOptional()
+  @IsEnum(SupplierInvoiceStatus)
+  status?: SupplierInvoiceStatus;
 }

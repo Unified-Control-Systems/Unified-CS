@@ -1,3 +1,4 @@
+import { ListDto } from '../../../common/paging/paging.dto.js';
 import {
   IsBoolean,
   IsDateString,
@@ -323,4 +324,16 @@ export class UpdateFollowUpDto {
   @IsOptional()
   @IsBoolean()
   isCompleted?: boolean;
+}
+
+export class ListLeadsDto extends ListDto {
+  @IsOptional()
+  @IsEnum(LeadStatus)
+  status?: LeadStatus;
+}
+
+export class ListOpportunitiesDto extends ListDto {
+  @IsOptional()
+  @IsEnum(OpportunityStage)
+  stage?: OpportunityStage;
 }

@@ -1,3 +1,4 @@
+import { PageDto } from '../../common/paging/paging.dto.js';
 import {
   Body,
   Controller,
@@ -24,7 +25,7 @@ import {
   RateLimit,
   type RateLimitRule,
 } from '../../common/rate-limit/rate-limit.decorator.js';
-import { ListUsersDto, PageDto } from './dto/list-users.dto.js';
+import { ListUsersDto } from './dto/list-users.dto.js';
 import {
   InviteUserDto,
   UpdateUserDto,

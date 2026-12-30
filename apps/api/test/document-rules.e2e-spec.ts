@@ -284,7 +284,7 @@ describe('Sales and purchasing document rules (e2e)', () => {
               .expect(201)
           ).body.id;
         const listed = async (token: string) =>
-          (await call(token, 'get', 'files').expect(200)).body.map(
+          (await call(token, 'get', 'files').expect(200)).body.items.map(
             (file: { id: string }) => file.id,
           );
 

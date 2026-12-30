@@ -1,3 +1,6 @@
+import type { Prisma } from '../../generated/prisma/client.js';
+import type { ListDto } from '../../common/paging/paging.dto.js';
+import { matchWords, pageArgs, toPage } from '../../common/paging/paging.js';
 import {
   BadRequestException,
   ConflictException,
@@ -19,6 +22,8 @@ import {
   UpdateFollowUpDto,
   UpdateLeadDto,
   UpdateOpportunityDto,
+  ListLeadsDto,
+  ListOpportunitiesDto,
 } from './dto/crm.dto.js';
 
 @Injectable()
@@ -59,14 +64,28 @@ export class CrmService {
   // Leads
   // ---------------------------------------------------------------------------
 
-  async findAllLeads(organizationId: string) {
-    return this.prisma.lead.findMany({
-      where: { organizationId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        assignedTo: { select: { id: true, firstName: true, lastName: true } },
-      },
-    });
+  async findAllLeads(organizationId: string, query: ListLeadsDto) {
+    const where: Prisma.LeadWhereInput = {
+      organizationId,
+      ...(query.status && { status: query.status }),
+      AND: matchWords<Prisma.LeadWhereInput>(query.search, (contains) => [
+        { name: contains },
+        { email: contains },
+        { company: contains },
+      ]),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.lead.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          assignedTo: { select: { id: true, firstName: true, lastName: true } },
+        },
+      }),
+      this.prisma.lead.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createLead(organizationId: string, userId: string, dto: CreateLeadDto) {
@@ -153,14 +172,27 @@ export class CrmService {
   // Customers
   // ---------------------------------------------------------------------------
 
-  async findAllCustomers(organizationId: string) {
-    return this.prisma.customer.findMany({
-      where: { organizationId },
-      orderBy: { name: 'asc' },
-      include: {
-        _count: { select: { contacts: true, opportunities: true } },
-      },
-    });
+  async findAllCustomers(organizationId: string, query: ListDto) {
+    const where: Prisma.CustomerWhereInput = {
+      organizationId,
+      AND: matchWords<Prisma.CustomerWhereInput>(query.search, (contains) => [
+        { name: contains },
+        { email: contains },
+        { industry: contains },
+      ]),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.customer.findMany({
+        where,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          _count: { select: { contacts: true, opportunities: true } },
+        },
+      }),
+      this.prisma.customer.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createCustomer(organizationId: string, dto: CreateCustomerDto) {
@@ -212,14 +244,28 @@ export class CrmService {
   // Contacts
   // ---------------------------------------------------------------------------
 
-  async findAllContacts(organizationId: string) {
-    return this.prisma.contact.findMany({
-      where: { organizationId },
-      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
-      include: {
-        customer: { select: { id: true, name: true } },
-      },
-    });
+  async findAllContacts(organizationId: string, query: ListDto) {
+    const where: Prisma.ContactWhereInput = {
+      organizationId,
+      AND: matchWords<Prisma.ContactWhereInput>(query.search, (contains) => [
+        { firstName: contains },
+        { lastName: contains },
+        { email: contains },
+        { customer: { name: contains } },
+      ]),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.contact.findMany({
+        where,
+        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          customer: { select: { id: true, name: true } },
+        },
+      }),
+      this.prisma.contact.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createContact(organizationId: string, dto: CreateContactDto) {
@@ -275,15 +321,31 @@ export class CrmService {
   // Opportunities
   // ---------------------------------------------------------------------------
 
-  async findAllOpportunities(organizationId: string) {
-    return this.prisma.opportunity.findMany({
-      where: { organizationId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        customer: { select: { id: true, name: true } },
-        owner: { select: { id: true, firstName: true, lastName: true } },
-      },
-    });
+  async findAllOpportunities(
+    organizationId: string,
+    query: ListOpportunitiesDto,
+  ) {
+    const where: Prisma.OpportunityWhereInput = {
+      organizationId,
+      ...(query.stage && { stage: query.stage }),
+      AND: matchWords<Prisma.OpportunityWhereInput>(
+        query.search,
+        (contains) => [{ title: contains }, { customer: { name: contains } }],
+      ),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.opportunity.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          customer: { select: { id: true, name: true } },
+          owner: { select: { id: true, firstName: true, lastName: true } },
+        },
+      }),
+      this.prisma.opportunity.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createOpportunity(
@@ -340,17 +402,32 @@ export class CrmService {
   // Interactions & Follow-ups
   // ---------------------------------------------------------------------------
 
-  async findAllInteractions(organizationId: string) {
-    return this.prisma.interaction.findMany({
-      where: { organizationId },
-      orderBy: { occurredAt: 'desc' },
-      take: 100,
-      include: {
-        customer: { select: { id: true, name: true } },
-        lead: { select: { id: true, name: true } },
-        createdBy: { select: { id: true, firstName: true, lastName: true } },
-      },
-    });
+  async findAllInteractions(organizationId: string, query: ListDto) {
+    const where: Prisma.InteractionWhereInput = {
+      organizationId,
+      AND: matchWords<Prisma.InteractionWhereInput>(
+        query.search,
+        (contains) => [
+          { summary: contains },
+          { customer: { name: contains } },
+          { lead: { name: contains } },
+        ],
+      ),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.interaction.findMany({
+        where,
+        orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          customer: { select: { id: true, name: true } },
+          lead: { select: { id: true, name: true } },
+          createdBy: { select: { id: true, firstName: true, lastName: true } },
+        },
+      }),
+      this.prisma.interaction.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createInteraction(
@@ -385,17 +462,30 @@ export class CrmService {
     });
   }
 
-  async findAllFollowUps(organizationId: string) {
-    return this.prisma.followUp.findMany({
-      where: { organizationId },
-      orderBy: [{ isCompleted: 'asc' }, { dueDate: 'asc' }],
-      include: {
-        customer: { select: { id: true, name: true } },
-        lead: { select: { id: true, name: true } },
-        opportunity: { select: { id: true, title: true } },
-        assignedTo: { select: { id: true, firstName: true, lastName: true } },
-      },
-    });
+  async findAllFollowUps(organizationId: string, query: ListDto) {
+    const where: Prisma.FollowUpWhereInput = {
+      organizationId,
+      AND: matchWords<Prisma.FollowUpWhereInput>(query.search, (contains) => [
+        { title: contains },
+        { customer: { name: contains } },
+        { lead: { name: contains } },
+      ]),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.followUp.findMany({
+        where,
+        orderBy: [{ isCompleted: 'asc' }, { dueDate: 'asc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          customer: { select: { id: true, name: true } },
+          lead: { select: { id: true, name: true } },
+          opportunity: { select: { id: true, title: true } },
+          assignedTo: { select: { id: true, firstName: true, lastName: true } },
+        },
+      }),
+      this.prisma.followUp.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createFollowUp(

@@ -268,8 +268,8 @@ describe('Inventory, Sales & Purchasing Workflows (e2e)', () => {
       .set('Authorization', `Bearer ${authA.accessToken}`)
       .expect(200);
 
-    expect(stockRes.body[0].quantityOnHand).toBe(5);
-    expect(stockRes.body[0].quantityReserved).toBe(0);
-    expect(stockRes.body[0].isLowStock).toBe(true);
+    expect(stockRes.body.items[0].quantityOnHand).toBe(5);
+    expect(stockRes.body.items[0].quantityReserved).toBe(0);
+    expect(stockRes.body.items[0].isLowStock).toBe(true);
   });
 });

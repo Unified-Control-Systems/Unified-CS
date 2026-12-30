@@ -1,7 +1,10 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { StockAdjustmentReason, StockTransferStatus } from '../../generated/prisma/client.js';
+import {
+  StockAdjustmentReason,
+  StockTransferStatus,
+} from '../../generated/prisma/client.js';
 import { InventoryService } from './inventory.service.js';
 
 describe('InventoryService', () => {

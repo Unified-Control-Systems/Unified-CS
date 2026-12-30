@@ -15,7 +15,7 @@ import {
 import { readSettings } from '../organizations/organization-settings.js';
 import { toCsv } from './csv.js';
 import { fillMonths } from './months.js';
-import type { ReportFilterDto, ReportQueryDto } from './dto.js';
+import type { ReportFilterDto, ReportQueryDto } from './reports.dto.js';
 import {
   type ReportContext,
   type ReportDefinition,

@@ -1,3 +1,4 @@
+import { ListDto } from '../../common/paging/paging.dto.js';
 import {
   Body,
   Controller,
@@ -7,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -28,6 +30,8 @@ import {
   ReviewLeaveRequestDto,
   UpdateDesignationDto,
   UpdateEmployeeDto,
+  ListEmployeesDto,
+  ListLeavesDto,
 } from './dto/hr.dto.js';
 import { HrService } from './hr.service.js';
 
@@ -84,8 +88,11 @@ export class HrController {
   // Employees
   @Get('employees')
   @RequirePermissions('hr.read')
-  findAllEmployees(@Req() req: AuthenticatedRequest) {
-    return this.hrService.findAllEmployees(req.user.organizationId);
+  findAllEmployees(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListEmployeesDto,
+  ) {
+    return this.hrService.findAllEmployees(req.user.organizationId, query);
   }
 
   @Get('employees/:id')
@@ -128,8 +135,8 @@ export class HrController {
   // Attendance
   @Get('attendance')
   @RequirePermissions('hr.read')
-  findAllAttendance(@Req() req: AuthenticatedRequest) {
-    return this.hrService.findAllAttendance(req.user.organizationId);
+  findAllAttendance(@Req() req: AuthenticatedRequest, @Query() query: ListDto) {
+    return this.hrService.findAllAttendance(req.user.organizationId, query);
   }
 
   @Post('attendance')
@@ -144,8 +151,11 @@ export class HrController {
   // Leave Management & Approval
   @Get('leaves')
   @RequirePermissions('hr.read')
-  findAllLeaves(@Req() req: AuthenticatedRequest) {
-    return this.hrService.findAllLeaves(req.user.organizationId);
+  findAllLeaves(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListLeavesDto,
+  ) {
+    return this.hrService.findAllLeaves(req.user.organizationId, query);
   }
 
   @Post('leaves')

@@ -1,3 +1,4 @@
+import { pageArgs, toPage } from '../../common/paging/paging.js';
 import {
   BadRequestException,
   ConflictException,
@@ -182,7 +183,7 @@ export class FinanceService {
     organizationId: string,
     query: ListFinanceTransactionsDto,
   ) {
-    const { page, pageSize, search } = query;
+    const { search } = query;
     const contains = search && {
       contains: search,
       mode: 'insensitive' as const,
@@ -217,14 +218,13 @@ export class FinanceService {
       this.prisma.financeTransaction.findMany({
         where,
         orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        ...pageArgs(query),
         include: TRANSACTION_INCLUDE,
       }),
       this.prisma.financeTransaction.count({ where }),
     ]);
 
-    return this.toPage(items, total, page, pageSize);
+    return toPage(items, total, query);
   }
 
   async createTransaction(
@@ -424,7 +424,6 @@ export class FinanceService {
 
   /** Invoices with something left to pay, the most urgent first. */
   async findOpenInvoices(organizationId: string, query: ListOpenInvoicesDto) {
-    const { page, pageSize } = query;
     const { regional } = await readSettings(this.prisma, organizationId);
     const today = calendarDay(new Date(), regional.timeZone);
     const paging = {
@@ -433,8 +432,7 @@ export class FinanceService {
         { createdAt: 'asc' },
         { id: 'asc' },
       ],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
+      ...pageArgs(query),
     } satisfies Prisma.SalesInvoiceFindManyArgs;
 
     const present = (invoice: {
@@ -468,13 +466,12 @@ export class FinanceService {
         }),
         this.prisma.salesInvoice.count({ where }),
       ]);
-      return this.toPage(
+      return toPage(
         invoices.map((invoice) =>
           present({ ...invoice, party: invoice.customer }),
         ),
         total,
-        page,
-        pageSize,
+        query,
       );
     }
 
@@ -487,13 +484,12 @@ export class FinanceService {
       }),
       this.prisma.supplierInvoice.count({ where }),
     ]);
-    return this.toPage(
+    return toPage(
       invoices.map((invoice) =>
         present({ ...invoice, party: invoice.supplier }),
       ),
       total,
-      page,
-      pageSize,
+      query,
     );
   }
 
@@ -531,16 +527,6 @@ export class FinanceService {
     return {
       gte: from ? new Date(from) : undefined,
       lte: to ? new Date(to) : undefined,
-    };
-  }
-
-  private toPage<T>(items: T[], total: number, page: number, pageSize: number) {
-    return {
-      items,
-      total,
-      page,
-      pageSize,
-      totalPages: Math.max(1, Math.ceil(total / pageSize)),
     };
   }
 

@@ -1,3 +1,4 @@
+import { ListDto } from '../../common/paging/paging.dto.js';
 import {
   Body,
   Controller,
@@ -6,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -24,6 +26,9 @@ import {
   CreateSalesOrderDto,
   RecordCustomerPaymentDto,
   UpdateQuotationDto,
+  ListQuotationsDto,
+  ListSalesOrdersDto,
+  ListSalesInvoicesDto,
 } from './dto/sales.dto.js';
 import { SalesService } from './sales.service.js';
 
@@ -39,8 +44,11 @@ export class SalesController {
   // Quotations
   @Get('quotations')
   @RequirePermissions('sales.read')
-  findAllQuotations(@Req() req: AuthenticatedRequest) {
-    return this.salesService.findAllQuotations(req.user.organizationId);
+  findAllQuotations(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListQuotationsDto,
+  ) {
+    return this.salesService.findAllQuotations(req.user.organizationId, query);
   }
 
   @Post('quotations')
@@ -84,8 +92,11 @@ export class SalesController {
   // Sales Orders
   @Get('orders')
   @RequirePermissions('sales.read')
-  findAllSalesOrders(@Req() req: AuthenticatedRequest) {
-    return this.salesService.findAllSalesOrders(req.user.organizationId);
+  findAllSalesOrders(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListSalesOrdersDto,
+  ) {
+    return this.salesService.findAllSalesOrders(req.user.organizationId, query);
   }
 
   @Post('orders')
@@ -143,8 +154,11 @@ export class SalesController {
   // Invoices & Payments
   @Get('invoices')
   @RequirePermissions('sales.read')
-  findAllInvoices(@Req() req: AuthenticatedRequest) {
-    return this.salesService.findAllInvoices(req.user.organizationId);
+  findAllInvoices(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListSalesInvoicesDto,
+  ) {
+    return this.salesService.findAllInvoices(req.user.organizationId, query);
   }
 
   @Post('invoices')
@@ -190,7 +204,7 @@ export class SalesController {
 
   @Get('payments')
   @RequirePermissions('sales.read')
-  findAllPayments(@Req() req: AuthenticatedRequest) {
-    return this.salesService.findAllPayments(req.user.organizationId);
+  findAllPayments(@Req() req: AuthenticatedRequest, @Query() query: ListDto) {
+    return this.salesService.findAllPayments(req.user.organizationId, query);
   }
 }

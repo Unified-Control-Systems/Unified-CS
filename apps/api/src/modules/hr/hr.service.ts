@@ -1,3 +1,5 @@
+import type { ListDto } from '../../common/paging/paging.dto.js';
+import { matchWords, pageArgs, toPage } from '../../common/paging/paging.js';
 import {
   BadRequestException,
   ConflictException,
@@ -23,6 +25,8 @@ import {
   ReviewLeaveRequestDto,
   UpdateDesignationDto,
   UpdateEmployeeDto,
+  ListEmployeesDto,
+  ListLeavesDto,
 } from './dto/hr.dto.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -213,16 +217,31 @@ export class HrService {
   // Employees
   // ---------------------------------------------------------------------------
 
-  async findAllEmployees(organizationId: string) {
-    return this.prisma.employee.findMany({
-      where: { organizationId },
-      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
-      include: {
-        branch: { select: { id: true, name: true, code: true } },
-        department: { select: { id: true, name: true, code: true } },
-        designation: { select: { id: true, title: true, code: true } },
-      },
-    });
+  async findAllEmployees(organizationId: string, query: ListEmployeesDto) {
+    const where: Prisma.EmployeeWhereInput = {
+      organizationId,
+      ...(query.status && { status: query.status }),
+      AND: matchWords<Prisma.EmployeeWhereInput>(query.search, (contains) => [
+        { firstName: contains },
+        { lastName: contains },
+        { employeeCode: contains },
+        { email: contains },
+      ]),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.employee.findMany({
+        where,
+        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          branch: { select: { id: true, name: true, code: true } },
+          department: { select: { id: true, name: true, code: true } },
+          designation: { select: { id: true, title: true, code: true } },
+        },
+      }),
+      this.prisma.employee.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async findEmployeeById(organizationId: string, id: string) {
@@ -336,22 +355,34 @@ export class HrService {
   // Attendance
   // ---------------------------------------------------------------------------
 
-  async findAllAttendance(organizationId: string) {
-    return this.prisma.attendance.findMany({
-      where: { organizationId },
-      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
-      take: 100,
-      include: {
-        employee: {
-          select: {
-            id: true,
-            employeeCode: true,
-            firstName: true,
-            lastName: true,
+  async findAllAttendance(organizationId: string, query: ListDto) {
+    const where: Prisma.AttendanceWhereInput = {
+      organizationId,
+      AND: matchWords<Prisma.AttendanceWhereInput>(query.search, (contains) => [
+        { employee: { firstName: contains } },
+        { employee: { lastName: contains } },
+        { employee: { employeeCode: contains } },
+      ]),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.attendance.findMany({
+        where,
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          employee: {
+            select: {
+              id: true,
+              employeeCode: true,
+              firstName: true,
+              lastName: true,
+            },
           },
         },
-      },
-    });
+      }),
+      this.prisma.attendance.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async recordAttendance(organizationId: string, dto: RecordAttendanceDto) {
@@ -400,24 +431,41 @@ export class HrService {
   // Leave Management & Approval
   // ---------------------------------------------------------------------------
 
-  async findAllLeaves(organizationId: string) {
-    return this.prisma.leaveRequest.findMany({
-      where: { organizationId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        employee: {
-          select: {
-            id: true,
-            employeeCode: true,
-            firstName: true,
-            lastName: true,
+  async findAllLeaves(organizationId: string, query: ListLeavesDto) {
+    const where: Prisma.LeaveRequestWhereInput = {
+      organizationId,
+      ...(query.status && { status: query.status }),
+      AND: matchWords<Prisma.LeaveRequestWhereInput>(
+        query.search,
+        (contains) => [
+          { employee: { firstName: contains } },
+          { employee: { lastName: contains } },
+          { employee: { employeeCode: contains } },
+        ],
+      ),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.leaveRequest.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          employee: {
+            select: {
+              id: true,
+              employeeCode: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          approvedBy: {
+            select: { id: true, firstName: true, lastName: true },
           },
         },
-        approvedBy: {
-          select: { id: true, firstName: true, lastName: true },
-        },
-      },
-    });
+      }),
+      this.prisma.leaveRequest.count({ where }),
+    ]);
+    return toPage(items, total, query);
   }
 
   async createLeaveRequest(organizationId: string, dto: CreateLeaveRequestDto) {

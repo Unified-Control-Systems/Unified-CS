@@ -1,29 +1,6 @@
-import { Type } from 'class-transformer';
-import {
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  Max,
-  MaxLength,
-  Min,
-} from 'class-validator';
+import { IsIn, IsOptional } from 'class-validator';
 
-export class PageDto {
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100_000)
-  page: number = 1;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100)
-  pageSize: number = 20;
-}
+import { ListDto } from '../../../common/paging/paging.dto.js';
 
 export const USER_STATES = [
   'ACTIVE',
@@ -32,13 +9,8 @@ export const USER_STATES = [
   'DEACTIVATED',
 ] as const;
 
-export class ListUsersDto extends PageDto {
+export class ListUsersDto extends ListDto {
   @IsOptional()
   @IsIn(USER_STATES)
   status?: (typeof USER_STATES)[number];
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  search?: string;
 }

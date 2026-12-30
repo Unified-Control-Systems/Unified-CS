@@ -210,7 +210,8 @@ export class StockLedgerService {
       data: { quantityReserved: nextReserved },
     });
 
-    const availableAfter = updatedStock.quantityOnHand - updatedStock.quantityReserved;
+    const availableAfter =
+      updatedStock.quantityOnHand - updatedStock.quantityReserved;
     const movement = await tx.stockMovement.create({
       data: {
         organizationId: params.organizationId,
@@ -265,7 +266,8 @@ export class StockLedgerService {
       data: { quantityReserved: nextReserved },
     });
 
-    const availableAfter = updatedStock.quantityOnHand - updatedStock.quantityReserved;
+    const availableAfter =
+      updatedStock.quantityOnHand - updatedStock.quantityReserved;
     const movement = await tx.stockMovement.create({
       data: {
         organizationId: params.organizationId,

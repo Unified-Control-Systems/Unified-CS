@@ -16,6 +16,7 @@ describe('CrmService', () => {
 
   const mockPrisma = {
     lead: {
+      count: vi.fn(),
       findMany: vi.fn(),
       findFirst: vi.fn(),
       create: vi.fn(),
@@ -66,10 +67,15 @@ describe('CrmService', () => {
 
   it('scopes leads to organizationId', async () => {
     mockPrisma.lead.findMany.mockResolvedValue([]);
-    await service.findAllLeads(orgId);
-    expect(mockPrisma.lead.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { organizationId: orgId } }),
-    );
+    mockPrisma.lead.count.mockResolvedValue(0);
+    await service.findAllLeads(orgId, { page: 1, pageSize: 20 });
+    for (const query of [mockPrisma.lead.findMany, mockPrisma.lead.count]) {
+      expect(query).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ organizationId: orgId }),
+        }),
+      );
+    }
   });
 
   it('converts a qualified lead into a customer and primary contact', async () => {
@@ -82,8 +88,14 @@ describe('CrmService', () => {
       phone: '99999',
       status: 'QUALIFIED',
     });
-    mockTx.customer.create.mockResolvedValue({ id: 'cust-1', name: 'TechVista' });
-    mockTx.contact.create.mockResolvedValue({ id: 'cont-1', firstName: 'Vikram' });
+    mockTx.customer.create.mockResolvedValue({
+      id: 'cust-1',
+      name: 'TechVista',
+    });
+    mockTx.contact.create.mockResolvedValue({
+      id: 'cont-1',
+      firstName: 'Vikram',
+    });
     mockTx.lead.update.mockResolvedValue({ id: leadId, status: 'CONVERTED' });
 
     const res = await service.convertLead(orgId, leadId);

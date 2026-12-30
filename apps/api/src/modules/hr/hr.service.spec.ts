@@ -24,6 +24,7 @@ describe('HrService', () => {
       delete: vi.fn(),
     },
     employee: {
+      count: vi.fn(),
       findMany: vi.fn(),
       findFirst: vi.fn(),
       create: vi.fn(),
@@ -60,10 +61,18 @@ describe('HrService', () => {
 
   it('scopes employee list to organizationId', async () => {
     mockPrisma.employee.findMany.mockResolvedValue([]);
-    await service.findAllEmployees(orgId);
-    expect(mockPrisma.employee.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { organizationId: orgId } }),
-    );
+    mockPrisma.employee.count.mockResolvedValue(0);
+    await service.findAllEmployees(orgId, { page: 1, pageSize: 20 });
+    for (const query of [
+      mockPrisma.employee.findMany,
+      mockPrisma.employee.count,
+    ]) {
+      expect(query).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ organizationId: orgId }),
+        }),
+      );
+    }
   });
 
   it('throws NotFoundException when employee is not in organization', async () => {

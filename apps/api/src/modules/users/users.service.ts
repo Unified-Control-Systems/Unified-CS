@@ -1,3 +1,4 @@
+import { matchWords, pageArgs, toPage } from '../../common/paging/paging.js';
 import {
   ConflictException,
   Injectable,
@@ -58,30 +59,23 @@ export class UsersService {
   ) {}
 
   async findAll(organizationId: string, query: ListUsersDto) {
-    const { page, pageSize } = query;
-    const words = query.search?.trim().split(/\s+/).filter(Boolean) ?? [];
-
-    // Every word must match somewhere, so a full name can be searched.
     const where: Prisma.UserWhereInput = {
       organizationId,
       ...(query.status === 'DEACTIVATED'
         ? { isActive: false }
         : query.status && { isActive: true, status: query.status }),
-      AND: words.map((word) => ({
-        OR: [
-          { firstName: { contains: word, mode: 'insensitive' } },
-          { lastName: { contains: word, mode: 'insensitive' } },
-          { email: { contains: word, mode: 'insensitive' } },
-        ],
-      })),
+      AND: matchWords<Prisma.UserWhereInput>(query.search, (contains) => [
+        { firstName: contains },
+        { lastName: contains },
+        { email: contains },
+      ]),
     };
 
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
         where,
         orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        ...pageArgs(query),
         select: {
           ...USER_SUMMARY,
           roles: {
@@ -94,16 +88,14 @@ export class UsersService {
       this.prisma.user.count({ where }),
     ]);
 
-    return {
-      items: users.map((user) => ({
+    return toPage(
+      users.map((user) => ({
         ...user,
         roles: user.roles.map(({ role }) => role),
       })),
       total,
-      page,
-      pageSize,
-      totalPages: Math.max(1, Math.ceil(total / pageSize)),
-    };
+      query,
+    );
   }
 
   /**

@@ -7,6 +7,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { ApiOkResponse, ApiProduces } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 
 import { RateLimit } from '../../common/rate-limit/rate-limit.decorator.js';
@@ -14,7 +15,7 @@ import {
   type AuthenticatedUser,
   JwtAuthGuard,
 } from '../auth/guards/jwt-auth.guard.js';
-import { ReportFilterDto, ReportQueryDto } from './dto.js';
+import { ReportFilterDto, ReportQueryDto } from './reports.dto.js';
 import { ReportsService } from './reports.service.js';
 
 interface AuthenticatedRequest extends Request {
@@ -49,6 +50,11 @@ export class ReportsController {
   }
 
   @Get(':key/export')
+  @ApiProduces('text/csv')
+  @ApiOkResponse({
+    description: 'The rows as CSV',
+    schema: { type: 'string' },
+  })
   @RateLimit({
     name: 'report-export',
     limit: 10,

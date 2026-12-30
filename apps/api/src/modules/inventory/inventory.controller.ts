@@ -1,3 +1,4 @@
+import { ListDto } from '../../common/paging/paging.dto.js';
 import {
   Body,
   Controller,
@@ -26,12 +27,14 @@ import {
   CreateStockTransferDto,
   CreateSupplierDto,
   CreateWarehouseDto,
+  ListProductsDto,
   StockMovementQueryDto,
   StockQueryDto,
   UpdateCategoryDto,
   UpdateProductDto,
   UpdateSupplierDto,
   UpdateWarehouseDto,
+  ListTransfersDto,
 } from './dto/inventory.dto.js';
 import { InventoryService } from './inventory.service.js';
 
@@ -88,15 +91,12 @@ export class InventoryController {
   @RequirePermissions('inventory.read')
   findAllProducts(
     @Req() req: AuthenticatedRequest,
-    @Query('search') search?: string,
-    @Query('categoryId') categoryId?: string,
-    @Query('activeOnly') activeOnly?: string,
+    @Query() query: ListProductsDto,
   ) {
-    return this.inventoryService.findAllProducts(req.user.organizationId, {
-      search,
-      categoryId,
-      activeOnly: activeOnly === 'true',
-    });
+    return this.inventoryService.findAllProducts(
+      req.user.organizationId,
+      query,
+    );
   }
 
   @Get('products/:id')
@@ -124,7 +124,11 @@ export class InventoryController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateProductDto,
   ) {
-    return this.inventoryService.updateProduct(req.user.organizationId, id, dto);
+    return this.inventoryService.updateProduct(
+      req.user.organizationId,
+      id,
+      dto,
+    );
   }
 
   @Delete('products/:id')
@@ -178,8 +182,11 @@ export class InventoryController {
   // Suppliers
   @Get('suppliers')
   @RequirePermissions('inventory.read')
-  findAllSuppliers(@Req() req: AuthenticatedRequest) {
-    return this.inventoryService.findAllSuppliers(req.user.organizationId);
+  findAllSuppliers(@Req() req: AuthenticatedRequest, @Query() query: ListDto) {
+    return this.inventoryService.findAllSuppliers(
+      req.user.organizationId,
+      query,
+    );
   }
 
   @Post('suppliers')
@@ -221,13 +228,24 @@ export class InventoryController {
     @Req() req: AuthenticatedRequest,
     @Query() query: StockQueryDto,
   ) {
-    return this.inventoryService.findStockLevels(req.user.organizationId, query);
+    return this.inventoryService.findStockLevels(
+      req.user.organizationId,
+      query,
+    );
   }
 
   @Get('alerts/low-stock')
   @RequirePermissions('inventory.read')
-  findLowStockAlerts(@Req() req: AuthenticatedRequest) {
-    return this.inventoryService.findLowStockAlerts(req.user.organizationId);
+  findLowStockAlerts(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListDto,
+  ) {
+    return this.inventoryService.findStockLevels(req.user.organizationId, {
+      page: query.page,
+      pageSize: query.pageSize,
+      search: query.search,
+      lowStockOnly: 'true',
+    });
   }
 
   @Get('movements')
@@ -244,8 +262,11 @@ export class InventoryController {
 
   @Get('adjustments')
   @RequirePermissions('inventory.read')
-  findAdjustments(@Req() req: AuthenticatedRequest) {
-    return this.inventoryService.findAdjustments(req.user.organizationId);
+  findAdjustments(@Req() req: AuthenticatedRequest, @Query() query: ListDto) {
+    return this.inventoryService.findAdjustments(
+      req.user.organizationId,
+      query,
+    );
   }
 
   @Post('adjustments')
@@ -263,8 +284,11 @@ export class InventoryController {
 
   @Get('transfers')
   @RequirePermissions('inventory.read')
-  findTransfers(@Req() req: AuthenticatedRequest) {
-    return this.inventoryService.findTransfers(req.user.organizationId);
+  findTransfers(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ListTransfersDto,
+  ) {
+    return this.inventoryService.findTransfers(req.user.organizationId, query);
   }
 
   @Post('transfers')
