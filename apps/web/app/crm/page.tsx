@@ -18,6 +18,12 @@ import {
 import { FromLink, tabFromLink, type PageLink } from "@/components/from-link";
 import { AppShell } from "@/components/layout/app-shell";
 import { PagedSection } from "@/components/paged-section";
+import {
+  choicesOf,
+  RecordEditor,
+  yesOrNo,
+  type EditableField,
+} from "@/components/record-editor";
 import { RecordSelect } from "@/components/record-select";
 import {
   erpFetch,
@@ -41,6 +47,7 @@ interface Lead {
   company?: string | null;
   source?: string | null;
   status: string;
+  notes?: string | null;
 }
 
 interface Customer {
@@ -49,6 +56,8 @@ interface Customer {
   email?: string | null;
   phone?: string | null;
   industry?: string | null;
+  address?: string | null;
+  isActive: boolean;
   customFields?: CustomFieldValues;
   _count?: { contacts: number; opportunities: number };
 }
@@ -70,6 +79,7 @@ interface Opportunity {
   value: string | number;
   stage: string;
   expectedCloseDate?: string | null;
+  notes?: string | null;
   customer: { id: string; name: string };
 }
 
@@ -90,6 +100,75 @@ interface FollowUp {
   customer?: { id: string; name: string } | null;
   lead?: { id: string; name: string } | null;
 }
+
+const EMAIL: EditableField = { key: "email", label: "Email", type: "email" };
+const PHONE: EditableField = {
+  key: "phone",
+  label: "Phone",
+  type: "tel",
+  maxLength: 30,
+};
+const NOTES: EditableField = {
+  key: "notes",
+  label: "Notes",
+  type: "long",
+  maxLength: 500,
+};
+
+const LEAD_FIELDS: EditableField[] = [
+  { key: "name", label: "Name", required: true, maxLength: 120 },
+  { key: "company", label: "Company", maxLength: 120 },
+  EMAIL,
+  PHONE,
+  { key: "source", label: "Source", maxLength: 80 },
+  NOTES,
+];
+// A lead becomes converted with the Convert button, and stays so.
+const LEAD_STATUS: EditableField = {
+  key: "status",
+  label: "Status",
+  type: "choice",
+  required: true,
+  choices: choicesOf("NEW", "CONTACTED", "QUALIFIED", "LOST"),
+};
+const CUSTOMER_FIELDS: EditableField[] = [
+  { key: "name", label: "Name", required: true, maxLength: 150 },
+  EMAIL,
+  PHONE,
+  { key: "industry", label: "Industry", maxLength: 100 },
+  { key: "address", label: "Address", type: "long", maxLength: 300 },
+  {
+    key: "isActive",
+    label: "Status",
+    type: "choice",
+    required: true,
+    choices: yesOrNo("Active", "Inactive"),
+  },
+];
+const CONTACT_FIELDS: EditableField[] = [
+  { key: "firstName", label: "First name", required: true, maxLength: 80 },
+  { key: "lastName", label: "Last name", required: true, maxLength: 80 },
+  { key: "title", label: "Role or title", maxLength: 100 },
+  EMAIL,
+  PHONE,
+  {
+    key: "isPrimary",
+    label: "Primary contact",
+    type: "choice",
+    required: true,
+    choices: yesOrNo("Yes", "No"),
+  },
+];
+const OPPORTUNITY_FIELDS: EditableField[] = [
+  { key: "title", label: "Title", required: true, maxLength: 150 },
+  { key: "value", label: "Value", type: "number", required: true },
+  { key: "expectedCloseDate", label: "Expected to close", type: "date" },
+  NOTES,
+];
+const FOLLOW_UP_FIELDS: EditableField[] = [
+  { key: "title", label: "Task", required: true, maxLength: 200 },
+  { key: "dueDate", label: "Due date", type: "date", required: true },
+];
 
 type TabKey = "leads" | "customers" | "opportunities" | "activity";
 
@@ -116,6 +195,7 @@ function CrmScreen({ link }: { link: PageLink }) {
   const reload = () => setVersion((prev) => prev + 1);
 
   const access = usePermissions();
+  const canUpdate = access.can("crm.update");
   const customFields = useCustomFields("CUSTOMER");
   const [customInput, setCustomInput] = useState<Record<string, string>>({});
 
@@ -459,14 +539,20 @@ function CrmScreen({ link }: { link: PageLink }) {
                           </div>
                           <div className="text-xs opacity-70">
                             {lead.email ?? "No email"} ·{" "}
+                            {lead.phone && `${lead.phone} · `}
                             {lead.source ?? "Direct"}
                           </div>
+                          {lead.notes && (
+                            <p className="mt-1 text-xs opacity-70">
+                              {lead.notes}
+                            </p>
+                          )}
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium text-blue-600 dark:text-blue-400">
                             {lead.status}
                           </span>
-                          {lead.status !== "CONVERTED" && (
+                          {canUpdate && lead.status !== "CONVERTED" && (
                             <button
                               type="button"
                               onClick={() => void handleConvertLead(lead.id)}
@@ -476,6 +562,19 @@ function CrmScreen({ link }: { link: PageLink }) {
                             </button>
                           )}
                         </div>
+                        {canUpdate && (
+                          <RecordEditor
+                            name={lead.name}
+                            path={`crm/leads/${lead.id}`}
+                            record={lead}
+                            fields={
+                              lead.status === "CONVERTED"
+                                ? LEAD_FIELDS
+                                : [LEAD_STATUS, ...LEAD_FIELDS]
+                            }
+                            onSaved={reload}
+                          />
+                        )}
                       </div>
                     ))}
                   </PagedSection>
@@ -544,25 +643,47 @@ function CrmScreen({ link }: { link: PageLink }) {
                         {customers.items.map((c) => (
                           <div
                             key={c.id}
-                            className="flex flex-wrap items-center justify-between rounded-lg border border-black/10 dark:border-white/10 px-4 py-3 text-sm"
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 px-4 py-3 text-sm"
                           >
                             <div>
-                              <div className="font-medium">{c.name}</div>
+                              <div className="font-medium">
+                                {c.name}
+                                {!c.isActive && (
+                                  <span className="ml-2 rounded-full border border-[var(--border-strong)] px-2 py-0.5 text-xs font-normal">
+                                    Inactive
+                                  </span>
+                                )}
+                              </div>
                               <div className="text-xs opacity-60">
                                 {c.industry ?? "General"} ·{" "}
                                 {c.email ?? "No email"}
+                                {c.phone && ` · ${c.phone}`}
                               </div>
+                              {c.address && (
+                                <div className="text-xs opacity-60">
+                                  {c.address}
+                                </div>
+                              )}
                             </div>
                             <span className="text-xs opacity-70">
                               {c._count?.contacts ?? 0} contacts ·{" "}
                               {c._count?.opportunities ?? 0} deals
                             </span>
+                            {canUpdate && (
+                              <RecordEditor
+                                name={c.name}
+                                path={`crm/customers/${c.id}`}
+                                record={c}
+                                fields={CUSTOMER_FIELDS}
+                                onSaved={reload}
+                              />
+                            )}
                             <RecordCustomFields
                               fields={customFields}
                               values={c.customFields}
                               path={`crm/customers/${c.id}`}
                               name={c.name}
-                              canEdit={access.can("crm.update")}
+                              canEdit={canUpdate}
                               onSaved={reload}
                             />
                           </div>
@@ -580,7 +701,7 @@ function CrmScreen({ link }: { link: PageLink }) {
                         {contacts.items.map((ct) => (
                           <div
                             key={ct.id}
-                            className="flex items-center justify-between rounded-lg border border-black/10 dark:border-white/10 px-4 py-2.5 text-sm"
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 px-4 py-2.5 text-sm"
                           >
                             <div>
                               <span className="font-medium">
@@ -592,12 +713,22 @@ function CrmScreen({ link }: { link: PageLink }) {
                               <div className="text-xs opacity-60">
                                 {ct.title ?? "Contact"} ·{" "}
                                 {ct.email ?? "No email"}
+                                {ct.phone && ` · ${ct.phone}`}
                               </div>
                             </div>
                             {ct.isPrimary && (
                               <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-600 dark:text-emerald-400">
                                 Primary
                               </span>
+                            )}
+                            {canUpdate && (
+                              <RecordEditor
+                                name={`${ct.firstName} ${ct.lastName}`}
+                                path={`crm/contacts/${ct.id}`}
+                                record={ct}
+                                fields={CONTACT_FIELDS}
+                                onSaved={reload}
+                              />
                             )}
                           </div>
                         ))}
@@ -753,9 +884,18 @@ function CrmScreen({ link }: { link: PageLink }) {
                           <div className="font-medium">{opp.title}</div>
                           <div className="text-xs opacity-70">
                             {opp.customer.name} · Value: {money(opp.value)}
+                            {opp.expectedCloseDate &&
+                              ` · Expected to close ${day(opp.expectedCloseDate)}`}
                           </div>
+                          {opp.notes && (
+                            <p className="mt-1 text-xs opacity-70">
+                              {opp.notes}
+                            </p>
+                          )}
                         </div>
                         <select
+                          aria-label={`Stage of ${opp.title}`}
+                          disabled={!canUpdate}
                           value={opp.stage}
                           onChange={(e) =>
                             void handleStageChange(opp.id, e.target.value)
@@ -768,6 +908,15 @@ function CrmScreen({ link }: { link: PageLink }) {
                           <option value="WON">WON</option>
                           <option value="LOST">LOST</option>
                         </select>
+                        {canUpdate && (
+                          <RecordEditor
+                            name={opp.title}
+                            path={`crm/opportunities/${opp.id}`}
+                            record={opp}
+                            fields={OPPORTUNITY_FIELDS}
+                            onSaved={reload}
+                          />
+                        )}
                       </div>
                     ))}
                   </PagedSection>
@@ -942,33 +1091,50 @@ function CrmScreen({ link }: { link: PageLink }) {
                   <div className="space-y-2 text-sm">
                     <PagedSection list={followUps} name="follow-ups">
                       {followUps.items.map((fu) => (
-                        <button
+                        <div
                           key={fu.id}
-                          type="button"
-                          onClick={() => void handleToggleFollowUp(fu)}
-                          className="flex w-full items-center justify-between rounded-lg border border-black/10 dark:border-white/10 p-3 text-left"
+                          className="flex flex-wrap items-center gap-3 rounded-lg border border-black/10 dark:border-white/10 p-3"
                         >
-                          <div className="flex items-center gap-2.5">
-                            <CheckCircle2
-                              size={16}
-                              className={
-                                fu.isCompleted
-                                  ? "text-emerald-500"
-                                  : "opacity-30"
-                              }
-                            />
-                            <span
-                              className={
-                                fu.isCompleted ? "line-through opacity-60" : ""
-                              }
-                            >
-                              {fu.title}
+                          <button
+                            type="button"
+                            aria-pressed={fu.isCompleted}
+                            disabled={!canUpdate}
+                            onClick={() => void handleToggleFollowUp(fu)}
+                            className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <CheckCircle2
+                                size={16}
+                                className={`shrink-0 ${
+                                  fu.isCompleted
+                                    ? "text-emerald-500"
+                                    : "opacity-30"
+                                }`}
+                              />
+                              <span
+                                className={
+                                  fu.isCompleted
+                                    ? "line-through opacity-60"
+                                    : ""
+                                }
+                              >
+                                {fu.title}
+                              </span>
                             </span>
-                          </div>
-                          <span className="text-xs opacity-60">
-                            {day(fu.dueDate)}
-                          </span>
-                        </button>
+                            <span className="text-xs opacity-60">
+                              {day(fu.dueDate)}
+                            </span>
+                          </button>
+                          {canUpdate && (
+                            <RecordEditor
+                              name={fu.title}
+                              path={`crm/follow-ups/${fu.id}`}
+                              record={fu}
+                              fields={FOLLOW_UP_FIELDS}
+                              onSaved={reload}
+                            />
+                          )}
+                        </div>
                       ))}
                     </PagedSection>
                   </div>

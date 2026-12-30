@@ -104,16 +104,16 @@ async function handleProxy(
     }
 
     const type = apiResponse.headers.get("content-type") ?? "";
+    const disposition = apiResponse.headers.get("content-disposition");
     let response: NextResponse;
-    if (/^(text\/csv|application\/pdf)\b/.test(type)) {
-      // Always a download, never a page. The bytes stay as they are, because
+    if (disposition?.startsWith("attachment")) {
+      // Always a download, never a page, whatever a user uploaded. The bytes stay as they are, because
       // reading them as text would drop the mark that Excel needs.
       response = new NextResponse(await apiResponse.arrayBuffer(), {
         status: apiResponse.status,
         headers: {
           "Content-Type": type,
-          "Content-Disposition":
-            apiResponse.headers.get("content-disposition") ?? "attachment",
+          "Content-Disposition": disposition,
           "X-Content-Type-Options": "nosniff",
           "Cache-Control": "no-store",
         },

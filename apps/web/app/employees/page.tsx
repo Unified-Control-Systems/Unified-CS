@@ -17,10 +17,18 @@ import {
   CustomFieldInputs,
   RecordCustomFields,
 } from "@/components/custom-fields";
+import { DownloadButton } from "@/components/download-button";
 import { FromLink, tabFromLink, type PageLink } from "@/components/from-link";
 import { AppShell } from "@/components/layout/app-shell";
 import { PagedSection } from "@/components/paged-section";
+import {
+  choicesOf,
+  RecordEditor,
+  yesOrNo,
+  type EditableField,
+} from "@/components/record-editor";
 import { RecordSelect } from "@/components/record-select";
+import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import {
   PlaceField,
   type PlaceOption,
@@ -62,16 +70,21 @@ interface Employee {
 }
 
 interface EmployeeDetail extends Employee {
+  joiningDate?: string | null;
+  designationId?: string | null;
   address?: string | null;
   emergencyContact?: string | null;
-  documents: {
-    id: string;
-    title: string;
-    documentType: string;
-    url?: string | null;
-    notes?: string | null;
-    createdAt: string;
-  }[];
+  documents: EmployeeDocument[];
+}
+
+interface EmployeeDocument {
+  id: string;
+  title: string;
+  documentType: string;
+  url?: string | null;
+  notes?: string | null;
+  createdAt: string;
+  file?: { id: string; name: string } | null;
 }
 
 interface Designation {
@@ -115,6 +128,59 @@ interface LeaveRecord {
   approvedBy?: { firstName: string; lastName: string } | null;
 }
 
+const DESIGNATION_FIELDS: EditableField[] = [
+  { key: "title", label: "Title", required: true, maxLength: 100 },
+  {
+    key: "isActive",
+    label: "Status",
+    type: "choice",
+    required: true,
+    choices: yesOrNo("Active", "Inactive"),
+  },
+  { key: "description", label: "Description", type: "long", maxLength: 500 },
+];
+
+/** Branch and department are not here: they have their own fields. */
+const employeeFields = (
+  designations: Designation[],
+  current?: RefItem | null,
+): EditableField[] => [
+  { key: "firstName", label: "First name", required: true, maxLength: 80 },
+  { key: "lastName", label: "Last name", required: true, maxLength: 80 },
+  { key: "email", label: "Work email", type: "email", required: true },
+  { key: "phone", label: "Phone", type: "tel", maxLength: 30 },
+  {
+    key: "designationId",
+    label: "Designation",
+    type: "choice",
+    choices: designations
+      .filter(({ id, isActive }) => isActive || id === current?.id)
+      .map(({ id, title }) => [id, title] as const),
+  },
+  { key: "joiningDate", label: "Joining date", type: "date" },
+  {
+    key: "employmentType",
+    label: "Employment type",
+    type: "choice",
+    required: true,
+    choices: choicesOf("FULL_TIME", "PART_TIME", "CONTRACT", "INTERN"),
+  },
+  {
+    key: "status",
+    label: "Status",
+    type: "choice",
+    required: true,
+    choices: choicesOf("ACTIVE", "ON_LEAVE", "TERMINATED"),
+  },
+  { key: "address", label: "Address", type: "long", maxLength: 300 },
+  {
+    key: "emergencyContact",
+    label: "Emergency contact",
+    type: "long",
+    maxLength: 150,
+  },
+];
+
 type TabKey = "employees" | "designations" | "attendance" | "leaves";
 
 async function fetchHrData() {
@@ -151,6 +217,7 @@ function EmployeesScreen({ link }: { link: PageLink }) {
   const reload = () => setVersion((prev) => prev + 1);
 
   const access = usePermissions();
+  const canUpdate = access.can("hr.update");
   const customFields = useCustomFields("EMPLOYEE");
   const [customInput, setCustomInput] = useState<Record<string, string>>({});
 
@@ -214,6 +281,7 @@ function EmployeesScreen({ link }: { link: PageLink }) {
     url: "",
   });
   const [docFile, setDocFile] = useState<File | null>(null);
+  const [docToDelete, setDocToDelete] = useState<EmployeeDocument | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -411,7 +479,9 @@ function EmployeesScreen({ link }: { link: PageLink }) {
   }
 
   async function handleDeleteDocument(docId: string) {
+    setDocToDelete(null);
     if (!selectedEmployee) return;
+    setError(null);
     try {
       await erpFetch(`hr/employees/${selectedEmployee.id}/documents/${docId}`, {
         method: "DELETE",
@@ -617,11 +687,13 @@ function EmployeesScreen({ link }: { link: PageLink }) {
                     className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-background px-3 py-2 text-sm"
                   >
                     <option value="">Select Designation</option>
-                    {designations.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.title}
-                      </option>
-                    ))}
+                    {designations
+                      .filter(({ isActive }) => isActive)
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.title}
+                        </option>
+                      ))}
                   </select>
                   <CustomFieldInputs
                     fields={customFields}
@@ -638,7 +710,7 @@ function EmployeesScreen({ link }: { link: PageLink }) {
 
                 {selectedEmployee && (
                   <div className="panel p-5 lg:col-span-3 space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h3 className="text-lg font-semibold">
                           {selectedEmployee.firstName}{" "}
@@ -660,9 +732,62 @@ function EmployeesScreen({ link }: { link: PageLink }) {
                       </button>
                     </div>
 
+                    <div className="flex flex-wrap items-start justify-between gap-3 text-sm">
+                      <dl className="flex min-w-0 flex-wrap gap-x-6 gap-y-2">
+                        {(
+                          [
+                            [
+                              "Status",
+                              selectedEmployee.status.replaceAll("_", " "),
+                            ],
+                            [
+                              "Employment type",
+                              selectedEmployee.employmentType.replaceAll(
+                                "_",
+                                " ",
+                              ),
+                            ],
+                            [
+                              "Joined",
+                              selectedEmployee.joiningDate &&
+                                day(selectedEmployee.joiningDate),
+                            ],
+                            ["Phone", selectedEmployee.phone],
+                            ["Address", selectedEmployee.address],
+                            [
+                              "Emergency contact",
+                              selectedEmployee.emergencyContact,
+                            ],
+                          ] as const
+                        ).map(([label, value]) => (
+                          <div key={label} className="min-w-0">
+                            <dt className="text-xs opacity-60">{label}</dt>
+                            <dd className="break-words">{value || "—"}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      {canUpdate && (
+                        <RecordEditor
+                          key={selectedEmployee.id}
+                          name={`${selectedEmployee.firstName} ${selectedEmployee.lastName}`}
+                          path={`hr/employees/${selectedEmployee.id}`}
+                          record={selectedEmployee}
+                          fields={employeeFields(
+                            designations,
+                            selectedEmployee.designation,
+                          )}
+                          onSaved={() => {
+                            void openProfile(selectedEmployee.id);
+                            reload();
+                          }}
+                        />
+                      )}
+                    </div>
+
                     <div className="grid gap-4 md:grid-cols-2">
                       <PlaceField
                         label="Branch"
+                        disabled={!canUpdate}
                         options={branches}
                         current={selectedEmployee.branch}
                         value={selectedEmployee.branch?.id ?? ""}
@@ -672,6 +797,7 @@ function EmployeesScreen({ link }: { link: PageLink }) {
                       />
                       <PlaceField
                         label="Department"
+                        disabled={!canUpdate}
                         options={departments}
                         current={selectedEmployee.department}
                         value={selectedEmployee.department?.id ?? ""}
@@ -687,7 +813,7 @@ function EmployeesScreen({ link }: { link: PageLink }) {
                       values={selectedEmployee.customFields}
                       path={`hr/employees/${selectedEmployee.id}`}
                       name={`${selectedEmployee.firstName} ${selectedEmployee.lastName}`}
-                      canEdit={access.can("hr.update")}
+                      canEdit={canUpdate}
                       onSaved={(values) =>
                         setSelectedEmployee({
                           ...selectedEmployee,
@@ -709,25 +835,43 @@ function EmployeesScreen({ link }: { link: PageLink }) {
                             selectedEmployee.documents.map((doc) => (
                               <li
                                 key={doc.id}
-                                className="flex items-center justify-between rounded-lg border border-black/10 dark:border-white/10 px-3 py-2"
+                                className="flex items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 px-3 py-2"
                               >
-                                <div>
+                                <div className="min-w-0 break-words">
                                   <div className="font-medium">{doc.title}</div>
                                   <div className="text-xs opacity-60">
-                                    {doc.documentType}
-                                    {doc.url ? ` · ${doc.url}` : ""}
+                                    {[
+                                      doc.documentType,
+                                      // The address of a stored file is of no
+                                      // use here, so its name is shown.
+                                      doc.file ? doc.file.name : doc.url,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
                                   </div>
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleDeleteDocument(doc.id)
-                                  }
-                                  className="text-red-500 hover:opacity-80"
-                                  aria-label="Delete document"
-                                >
-                                  <Trash2 size={14} />
-                                </button>
+                                <div className="flex shrink-0 items-center gap-3">
+                                  {doc.file && access.can("files.read") && (
+                                    <DownloadButton
+                                      path={`files/${doc.file.id}/download`}
+                                      fileName={doc.file.name}
+                                      label={`Download ${doc.title}`}
+                                      onError={setError}
+                                    >
+                                      Download
+                                    </DownloadButton>
+                                  )}
+                                  {access.can("hr.delete") && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setDocToDelete(doc)}
+                                      className="text-red-500 hover:opacity-80"
+                                      aria-label={`Delete ${doc.title}`}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  )}
+                                </div>
                               </li>
                             ))
                           )}
@@ -796,7 +940,7 @@ function EmployeesScreen({ link }: { link: PageLink }) {
                     {designations.map((d) => (
                       <div
                         key={d.id}
-                        className="flex items-center justify-between rounded-lg border border-black/10 dark:border-white/10 px-4 py-3 text-sm"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 dark:border-white/10 px-4 py-3 text-sm"
                       >
                         <div>
                           <div className="font-medium">
@@ -804,6 +948,11 @@ function EmployeesScreen({ link }: { link: PageLink }) {
                             <span className="ml-1 font-mono text-xs opacity-60">
                               ({d.code})
                             </span>
+                            {!d.isActive && (
+                              <span className="ml-2 rounded-full border border-[var(--border-strong)] px-2 py-0.5 text-xs font-normal">
+                                Inactive
+                              </span>
+                            )}
                           </div>
                           {d.description && (
                             <div className="text-xs opacity-60">
@@ -814,6 +963,15 @@ function EmployeesScreen({ link }: { link: PageLink }) {
                         <span className="text-xs opacity-70">
                           {d._count?.employees ?? 0} employees
                         </span>
+                        {canUpdate && (
+                          <RecordEditor
+                            name={d.title}
+                            path={`hr/designations/${d.id}`}
+                            record={d}
+                            fields={DESIGNATION_FIELDS}
+                            onSaved={reload}
+                          />
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1099,6 +1257,17 @@ function EmployeesScreen({ link }: { link: PageLink }) {
           </>
         )}
       </div>
+      {docToDelete && (
+        <ConfirmDialog
+          title={`Delete ${docToDelete.title}?`}
+          confirmLabel="Delete document"
+          onConfirm={() => void handleDeleteDocument(docToDelete.id)}
+          onCancel={() => setDocToDelete(null)}
+        >
+          The document{docToDelete.file ? " and its file are" : " is"} removed
+          from the employee. This cannot be undone.
+        </ConfirmDialog>
+      )}
     </AppShell>
   );
 }

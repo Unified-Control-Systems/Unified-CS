@@ -101,6 +101,8 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
 
   it('renders CRM page and triggers Lead conversion', async () => {
     mockErpFetch.mockImplementation(async (path: string) => {
+      if (path === 'authorization/me/permissions')
+        return { permissions: ['crm.update'] };
       if (path === 'crm/leads') {
         return [
           {
@@ -124,7 +126,7 @@ describe('Member 3 & Member 4 Frontend Pages (Smoke & Interaction Tests)', () =>
     ).toBeInTheDocument();
     expect(await screen.findByText('Vikram Mehta')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Convert/i }));
+    await user.click(await screen.findByRole('button', { name: /Convert/i }));
     await waitFor(() => {
       expect(mockErpFetch).toHaveBeenCalledWith('crm/leads/lead-1/convert', {
         method: 'POST',

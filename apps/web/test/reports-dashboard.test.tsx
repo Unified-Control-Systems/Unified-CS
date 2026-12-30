@@ -267,6 +267,7 @@ it.each([
 it.each([
   ['text/csv; charset=utf-8', Buffer.from('\uFEFFName\r\nZoë\r\n')],
   ['application/pdf', Buffer.from([0x25, 0x50, 0x44, 0x46, 0xff, 0x00])],
+  ['image/png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00])],
 ])(
   'passes a file of type %s through the proxy unchanged',
   async (type, file) => {
