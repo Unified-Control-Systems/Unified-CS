@@ -156,6 +156,10 @@ export class UpdateEmployeeDto {
   designationId?: string;
 
   @IsOptional()
+  @IsDateString()
+  joiningDate?: string;
+
+  @IsOptional()
   @IsEnum(EmploymentType)
   employmentType?: EmploymentType;
 

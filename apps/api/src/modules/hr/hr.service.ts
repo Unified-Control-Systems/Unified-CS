@@ -16,7 +16,10 @@ import {
 } from '../../generated/prisma/client.js';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
-import { lockTenantRow } from '../../common/database/row-lock.js';
+import { lockAndFind, lockTenantRow } from '../../common/database/row-lock.js';
+import { recordAudit, recordUpdate } from '../../common/audit/record-audit.js';
+import { optionalText } from '../../common/utils/optional-text.js';
+import type { AuthorizationUser } from '../authorization/authorization.service.js';
 import { createOrganizationFormat } from '../../common/utils/organization-format.js';
 import { listLink } from '../../common/utils/list-link.js';
 import { notify } from '../notifications/notify.js';
@@ -182,15 +185,20 @@ export class HrService {
     });
   }
 
-  async createDesignation(organizationId: string, dto: CreateDesignationDto) {
+  async createDesignation(actor: AuthorizationUser, dto: CreateDesignationDto) {
     try {
-      return await this.prisma.designation.create({
-        data: {
-          organizationId,
-          title: dto.title.trim(),
-          code: dto.code.trim().toUpperCase(),
-          description: dto.description?.trim(),
-        },
+      return await this.prisma.$transaction(async (tx) => {
+        const designation = await tx.designation.create({
+          data: {
+            organizationId: actor.organizationId,
+            title: dto.title.trim(),
+            code: dto.code.trim().toUpperCase(),
+            description: optionalText(dto.description),
+          },
+        });
+        const { id, code } = designation;
+        await recordAudit(tx, actor, 'Designation', 'CREATED', id, { code });
+        return designation;
       });
     } catch (error) {
       this.handleDbError(
@@ -201,36 +209,49 @@ export class HrService {
   }
 
   async updateDesignation(
-    organizationId: string,
+    actor: AuthorizationUser,
     id: string,
     dto: UpdateDesignationDto,
   ) {
-    const existing = await this.prisma.designation.findFirst({
-      where: { id, organizationId },
-    });
-    if (!existing) throw new NotFoundException('Designation not found');
-
+    const { organizationId } = actor;
     try {
-      return await this.prisma.designation.update({
-        where: { id },
-        data: {
-          title: dto.title?.trim(),
-          description: dto.description?.trim(),
-          isActive: dto.isActive,
-        },
+      return await this.prisma.$transaction(async (tx) => {
+        const before = await lockAndFind(
+          tx,
+          'Designation',
+          { organizationId, id },
+          (where) => tx.designation.findFirst({ where }),
+        );
+        const designation = await tx.designation.update({
+          where: { id },
+          data: {
+            title: dto.title?.trim(),
+            description: optionalText(dto.description),
+            isActive: dto.isActive ?? undefined,
+          },
+        });
+        await recordUpdate(tx, actor, 'Designation', before, designation, {
+          code: designation.code,
+        });
+        return designation;
       });
     } catch (error) {
       this.handleDbError(error, 'Designation title already exists');
     }
   }
 
-  async deleteDesignation(organizationId: string, id: string) {
-    const existing = await this.prisma.designation.findFirst({
-      where: { id, organizationId },
+  async deleteDesignation(actor: AuthorizationUser, id: string) {
+    const { organizationId } = actor;
+    await this.prisma.$transaction(async (tx) => {
+      const { code } = await lockAndFind(
+        tx,
+        'Designation',
+        { organizationId, id },
+        (where) => tx.designation.findFirst({ where }),
+      );
+      await tx.designation.delete({ where: { id } });
+      await recordAudit(tx, actor, 'Designation', 'DELETED', id, { code });
     });
-    if (!existing) throw new NotFoundException('Designation not found');
-
-    await this.prisma.designation.delete({ where: { id } });
     return { deleted: true, id };
   }
 
@@ -288,7 +309,8 @@ export class HrService {
     return employee;
   }
 
-  async createEmployee(organizationId: string, dto: CreateEmployeeDto) {
+  async createEmployee(actor: AuthorizationUser, dto: CreateEmployeeDto) {
+    const { organizationId } = actor;
     await this.assertEmployeeRelationsInOrg(organizationId, dto);
 
     const customFields = await this.customFields.valuesForNew(
@@ -297,30 +319,38 @@ export class HrService {
       dto.customFields,
     );
     try {
-      return await this.prisma.employee.create({
-        data: {
-          customFields,
-          organizationId,
-          employeeCode: dto.employeeCode.trim().toUpperCase(),
-          firstName: dto.firstName.trim(),
-          lastName: dto.lastName.trim(),
-          email: dto.email.trim().toLowerCase(),
-          phone: dto.phone?.trim(),
-          userId: dto.userId,
-          branchId: dto.branchId,
-          departmentId: dto.departmentId,
-          designationId: dto.designationId,
-          joiningDate: dto.joiningDate ? new Date(dto.joiningDate) : undefined,
-          employmentType: dto.employmentType,
-          status: dto.status,
-          address: dto.address?.trim(),
-          emergencyContact: dto.emergencyContact?.trim(),
-        },
-        include: {
-          branch: { select: { id: true, name: true } },
-          department: { select: { id: true, name: true } },
-          designation: { select: { id: true, title: true } },
-        },
+      return await this.prisma.$transaction(async (tx) => {
+        const employee = await tx.employee.create({
+          data: {
+            customFields,
+            organizationId,
+            employeeCode: dto.employeeCode.trim().toUpperCase(),
+            firstName: dto.firstName.trim(),
+            lastName: dto.lastName.trim(),
+            email: dto.email.trim().toLowerCase(),
+            phone: optionalText(dto.phone),
+            userId: dto.userId,
+            branchId: dto.branchId,
+            departmentId: dto.departmentId,
+            designationId: dto.designationId,
+            joiningDate: dto.joiningDate && new Date(dto.joiningDate),
+            employmentType: dto.employmentType ?? undefined,
+            status: dto.status ?? undefined,
+            address: optionalText(dto.address),
+            emergencyContact: optionalText(dto.emergencyContact),
+          },
+          include: {
+            branch: { select: { id: true, name: true } },
+            department: { select: { id: true, name: true } },
+            designation: { select: { id: true, title: true } },
+          },
+        });
+        // The code and not the name: entries outlive a deleted employee.
+        const { id, employeeCode } = employee;
+        await recordAudit(tx, actor, 'Employee', 'CREATED', id, {
+          employeeCode,
+        });
+        return employee;
       });
     } catch (error) {
       this.handleDbError(
@@ -331,16 +361,23 @@ export class HrService {
   }
 
   async updateEmployee(
-    organizationId: string,
+    actor: AuthorizationUser,
     id: string,
     dto: UpdateEmployeeDto,
   ) {
+    const { organizationId } = actor;
     await this.assertEmployeeInOrg(organizationId, id);
     await this.assertEmployeeRelationsInOrg(organizationId, dto);
 
     try {
-      return await this.prisma.$transaction(async (tx) =>
-        tx.employee.update({
+      return await this.prisma.$transaction(async (tx) => {
+        const before = await lockAndFind(
+          tx,
+          'Employee',
+          { organizationId, id },
+          (where) => tx.employee.findFirst({ where }),
+        );
+        const employee = await tx.employee.update({
           where: { id },
           data: {
             customFields: await this.customFields.valuesForUpdate(
@@ -353,36 +390,49 @@ export class HrService {
             firstName: dto.firstName?.trim(),
             lastName: dto.lastName?.trim(),
             email: dto.email?.trim().toLowerCase(),
-            phone: dto.phone?.trim(),
+            phone: optionalText(dto.phone),
             branchId: dto.branchId,
             departmentId: dto.departmentId,
             designationId: dto.designationId,
-            employmentType: dto.employmentType,
-            status: dto.status,
-            address: dto.address?.trim(),
-            emergencyContact: dto.emergencyContact?.trim(),
+            // Null clears it.
+            joiningDate: dto.joiningDate && new Date(dto.joiningDate),
+            employmentType: dto.employmentType ?? undefined,
+            status: dto.status ?? undefined,
+            address: optionalText(dto.address),
+            emergencyContact: optionalText(dto.emergencyContact),
           },
           include: {
             branch: { select: { id: true, name: true } },
             department: { select: { id: true, name: true } },
             designation: { select: { id: true, title: true } },
           },
-        }),
-      );
+        });
+        await recordUpdate(tx, actor, 'Employee', before, employee, {
+          employeeCode: employee.employeeCode,
+        });
+        return employee;
+      });
     } catch (error) {
       this.handleDbError(error, 'Employee email already exists');
     }
   }
 
-  async deleteEmployee(organizationId: string, id: string) {
-    await this.assertEmployeeInOrg(organizationId, id);
+  async deleteEmployee(actor: AuthorizationUser, id: string) {
+    const { organizationId } = actor;
     await this.prisma.$transaction(async (tx) => {
+      const { employeeCode } = await lockAndFind(
+        tx,
+        'Employee',
+        { organizationId, id },
+        (where) => tx.employee.findFirst({ where }),
+      );
       const documents = await tx.employeeDocument.findMany({
         where: { organizationId, employeeId: id },
         select: { fileId: true },
       });
       await tx.employee.delete({ where: { id } });
       await this.retireDocumentFiles(tx, organizationId, documents);
+      await recordAudit(tx, actor, 'Employee', 'DELETED', id, { employeeCode });
     });
     return { deleted: true, id };
   }
@@ -421,45 +471,81 @@ export class HrService {
     return toPage(items, total, query);
   }
 
-  async recordAttendance(organizationId: string, dto: RecordAttendanceDto) {
-    await this.assertEmployeeInOrg(organizationId, dto.employeeId);
-
+  async recordAttendance(actor: AuthorizationUser, dto: RecordAttendanceDto) {
+    const { organizationId } = actor;
     const dateOnly = new Date(dto.date);
     dateOnly.setUTCHours(0, 0, 0, 0);
 
-    return this.prisma.attendance.upsert({
-      where: {
-        organizationId_employeeId_date: {
+    return this.prisma.$transaction(async (tx) => {
+      // The lock keeps two entries for one day apart.
+      const { employeeCode } = await lockAndFind(
+        tx,
+        'Employee',
+        { organizationId, id: dto.employeeId },
+        (where) => tx.employee.findFirst({ where }),
+      );
+      const before = await tx.attendance.findFirst({
+        where: { organizationId, employeeId: dto.employeeId, date: dateOnly },
+      });
+      const attendance = await tx.attendance.upsert({
+        where: {
+          organizationId_employeeId_date: {
+            organizationId,
+            employeeId: dto.employeeId,
+            date: dateOnly,
+          },
+        },
+        update: {
+          checkIn: dto.checkIn ? new Date(dto.checkIn) : undefined,
+          checkOut: dto.checkOut ? new Date(dto.checkOut) : undefined,
+          status: dto.status,
+          notes: dto.notes?.trim(),
+        },
+        create: {
           organizationId,
           employeeId: dto.employeeId,
           date: dateOnly,
+          checkIn: dto.checkIn ? new Date(dto.checkIn) : new Date(),
+          checkOut: dto.checkOut ? new Date(dto.checkOut) : undefined,
+          status: dto.status ?? 'PRESENT',
+          notes: dto.notes?.trim(),
         },
-      },
-      update: {
-        checkIn: dto.checkIn ? new Date(dto.checkIn) : undefined,
-        checkOut: dto.checkOut ? new Date(dto.checkOut) : undefined,
-        status: dto.status,
-        notes: dto.notes?.trim(),
-      },
-      create: {
-        organizationId,
-        employeeId: dto.employeeId,
-        date: dateOnly,
-        checkIn: dto.checkIn ? new Date(dto.checkIn) : new Date(),
-        checkOut: dto.checkOut ? new Date(dto.checkOut) : undefined,
-        status: dto.status ?? 'PRESENT',
-        notes: dto.notes?.trim(),
-      },
-      include: {
-        employee: {
-          select: {
-            id: true,
-            employeeCode: true,
-            firstName: true,
-            lastName: true,
+        include: {
+          employee: {
+            select: {
+              id: true,
+              employeeCode: true,
+              firstName: true,
+              lastName: true,
+            },
           },
         },
-      },
+      });
+      const metadata = {
+        employeeCode,
+        date: dateOnly.toISOString().slice(0, 10),
+      };
+      if (before) {
+        await recordUpdate(
+          tx,
+          actor,
+          'Attendance',
+          before,
+          attendance,
+          metadata,
+          'CHANGED',
+        );
+      } else {
+        await recordAudit(
+          tx,
+          actor,
+          'Attendance',
+          'RECORDED',
+          attendance.id,
+          metadata,
+        );
+      }
+      return attendance;
     });
   }
 
@@ -505,10 +591,10 @@ export class HrService {
   }
 
   async createLeaveRequest(
-    organizationId: string,
-    userId: string,
+    actor: AuthorizationUser,
     dto: CreateLeaveRequestDto,
   ) {
+    const { organizationId, sub: userId } = actor;
     const startDate = toDateOnly(dto.startDate);
     const endDate = toDateOnly(dto.endDate);
     if (endDate < startDate) {
@@ -557,6 +643,10 @@ export class HrService {
       });
 
       const { firstName, lastName, employeeCode } = leave.employee;
+      await recordAudit(tx, actor, 'LeaveRequest', 'CREATED', leave.id, {
+        employeeCode,
+      });
+
       const ownUsers = await tx.user.findMany({
         where: { organizationId, ...userOfEmployee(employee) },
         select: { id: true },
@@ -593,12 +683,12 @@ export class HrService {
   }
 
   async reviewLeaveRequest(
-    organizationId: string,
+    actor: AuthorizationUser,
     id: string,
-    reviewerId: string,
     status: LeaveStatus,
     dto: ReviewLeaveRequestDto,
   ) {
+    const { organizationId, sub: reviewerId } = actor;
     return this.prisma.$transaction(async (tx) => {
       const request = await tx.leaveRequest.findFirst({
         where: { id, organizationId },
@@ -660,6 +750,10 @@ export class HrService {
             select: { id: true, firstName: true, lastName: true },
           },
         },
+      });
+
+      await recordAudit(tx, actor, 'LeaveRequest', status, id, {
+        employeeCode: reviewed.employee.employeeCode,
       });
 
       const approved = status === LeaveStatus.APPROVED;
@@ -760,11 +854,15 @@ export class HrService {
   }
 
   async addEmployeeDocument(
-    organizationId: string,
+    actor: AuthorizationUser,
     employeeId: string,
     dto: CreateEmployeeDocumentDto,
   ) {
-    await this.assertEmployeeInOrg(organizationId, employeeId);
+    const { organizationId } = actor;
+    const { employeeCode } = await this.assertEmployeeInOrg(
+      organizationId,
+      employeeId,
+    );
 
     let resolvedUrl = dto.url?.trim();
     if (dto.fileId) {
@@ -777,37 +875,50 @@ export class HrService {
       resolvedUrl = resolvedUrl ?? file.url ?? undefined;
     }
 
-    return this.prisma.employeeDocument.create({
-      data: {
-        organizationId,
-        employeeId,
-        fileId: dto.fileId,
-        title: dto.title.trim(),
-        documentType: dto.documentType.trim(),
-        url: resolvedUrl,
-        notes: dto.notes?.trim(),
-      },
-      include: {
-        file: {
-          select: { id: true, name: true, mimeType: true, url: true },
+    return this.prisma.$transaction(async (tx) => {
+      const document = await tx.employeeDocument.create({
+        data: {
+          organizationId,
+          employeeId,
+          fileId: dto.fileId,
+          title: dto.title.trim(),
+          documentType: dto.documentType.trim(),
+          url: resolvedUrl,
+          notes: dto.notes?.trim(),
         },
-      },
+        include: {
+          file: {
+            select: { id: true, name: true, mimeType: true, url: true },
+          },
+        },
+      });
+      await recordAudit(tx, actor, 'EmployeeDocument', 'ADDED', document.id, {
+        employeeCode,
+        documentType: document.documentType,
+      });
+      return document;
     });
   }
 
   async deleteEmployeeDocument(
-    organizationId: string,
+    actor: AuthorizationUser,
     employeeId: string,
     documentId: string,
   ) {
+    const { organizationId } = actor;
     const doc = await this.prisma.employeeDocument.findFirst({
       where: { id: documentId, employeeId, organizationId },
+      include: { employee: { select: { employeeCode: true } } },
     });
     if (!doc) throw new NotFoundException('Employee document not found');
 
     await this.prisma.$transaction(async (tx) => {
       await tx.employeeDocument.delete({ where: { id: documentId } });
       await this.retireDocumentFiles(tx, organizationId, [doc]);
+      await recordAudit(tx, actor, 'EmployeeDocument', 'DELETED', doc.id, {
+        employeeCode: doc.employee.employeeCode,
+        documentType: doc.documentType,
+      });
     });
     return { deleted: true, id: documentId };
   }

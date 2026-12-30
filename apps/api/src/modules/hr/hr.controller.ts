@@ -63,7 +63,7 @@ export class HrController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateDesignationDto,
   ) {
-    return this.hrService.createDesignation(req.user.organizationId, dto);
+    return this.hrService.createDesignation(req.user, dto);
   }
 
   @Patch('designations/:id')
@@ -73,7 +73,7 @@ export class HrController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateDesignationDto,
   ) {
-    return this.hrService.updateDesignation(req.user.organizationId, id, dto);
+    return this.hrService.updateDesignation(req.user, id, dto);
   }
 
   @Delete('designations/:id')
@@ -82,7 +82,7 @@ export class HrController {
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.hrService.deleteDesignation(req.user.organizationId, id);
+    return this.hrService.deleteDesignation(req.user, id);
   }
 
   // Employees
@@ -110,7 +110,7 @@ export class HrController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateEmployeeDto,
   ) {
-    return this.hrService.createEmployee(req.user.organizationId, dto);
+    return this.hrService.createEmployee(req.user, dto);
   }
 
   @Patch('employees/:id')
@@ -120,7 +120,7 @@ export class HrController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateEmployeeDto,
   ) {
-    return this.hrService.updateEmployee(req.user.organizationId, id, dto);
+    return this.hrService.updateEmployee(req.user, id, dto);
   }
 
   @Delete('employees/:id')
@@ -129,7 +129,7 @@ export class HrController {
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.hrService.deleteEmployee(req.user.organizationId, id);
+    return this.hrService.deleteEmployee(req.user, id);
   }
 
   // Attendance
@@ -145,7 +145,7 @@ export class HrController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: RecordAttendanceDto,
   ) {
-    return this.hrService.recordAttendance(req.user.organizationId, dto);
+    return this.hrService.recordAttendance(req.user, dto);
   }
 
   // Leave Management & Approval
@@ -164,11 +164,7 @@ export class HrController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateLeaveRequestDto,
   ) {
-    return this.hrService.createLeaveRequest(
-      req.user.organizationId,
-      req.user.sub,
-      dto,
-    );
+    return this.hrService.createLeaveRequest(req.user, dto);
   }
 
   @Patch('leaves/:id/approve')
@@ -178,13 +174,7 @@ export class HrController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: ReviewLeaveRequestDto,
   ) {
-    return this.hrService.reviewLeaveRequest(
-      req.user.organizationId,
-      id,
-      req.user.sub,
-      'APPROVED',
-      dto,
-    );
+    return this.hrService.reviewLeaveRequest(req.user, id, 'APPROVED', dto);
   }
 
   @Patch('leaves/:id/reject')
@@ -194,13 +184,7 @@ export class HrController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: ReviewLeaveRequestDto,
   ) {
-    return this.hrService.reviewLeaveRequest(
-      req.user.organizationId,
-      id,
-      req.user.sub,
-      'REJECTED',
-      dto,
-    );
+    return this.hrService.reviewLeaveRequest(req.user, id, 'REJECTED', dto);
   }
 
   // Employee Documents
@@ -220,7 +204,7 @@ export class HrController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: CreateEmployeeDocumentDto,
   ) {
-    return this.hrService.addEmployeeDocument(req.user.organizationId, id, dto);
+    return this.hrService.addEmployeeDocument(req.user, id, dto);
   }
 
   @Delete('employees/:id/documents/:docId')
@@ -230,10 +214,6 @@ export class HrController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Param('docId', new ParseUUIDPipe()) docId: string,
   ) {
-    return this.hrService.deleteEmployeeDocument(
-      req.user.organizationId,
-      id,
-      docId,
-    );
+    return this.hrService.deleteEmployeeDocument(req.user, id, docId);
   }
 }

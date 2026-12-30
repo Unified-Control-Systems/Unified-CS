@@ -90,11 +90,14 @@ export class DashboardService {
 
       canViewActivity
         ? this.prisma.auditLog.findMany({
-            // Sign-in events are frequent and would push business activity
-            // out of this short list.
+            // Sign-ins and daily attendance are frequent and would push other
+            // activity out of this short list.
             where: {
               organizationId,
-              NOT: { action: { startsWith: 'AUTH_' } },
+              NOT: [
+                { action: { startsWith: 'AUTH_' } },
+                { action: 'ATTENDANCE_RECORDED' },
+              ],
             },
             orderBy: { createdAt: 'desc' },
             take: 8,

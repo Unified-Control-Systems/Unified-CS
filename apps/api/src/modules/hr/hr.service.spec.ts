@@ -15,7 +15,10 @@ describe('HrService', () => {
   const leaveId = '33333333-3333-3333-3333-333333333333';
   const reviewerId = '44444444-4444-4444-4444-444444444444';
 
+  const actor = { sub: reviewerId, organizationId: orgId };
+
   const mockPrisma = {
+    auditLog: { create: vi.fn() },
     setting: { findMany: vi.fn(async () => []) },
     $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn((cb: (tx: unknown) => unknown) => cb(mockPrisma)),
@@ -88,7 +91,7 @@ describe('HrService', () => {
   it('rejects leave request when endDate is before startDate', async () => {
     mockPrisma.employee.findFirst.mockResolvedValue({ id: empId });
     await expect(
-      service.createLeaveRequest(orgId, reviewerId, {
+      service.createLeaveRequest(actor, {
         employeeId: empId,
         startDate: '2026-12-10',
         endDate: '2026-12-05',
@@ -109,7 +112,7 @@ describe('HrService', () => {
       employee: { userId: 'someone-else', email: 'employee@example.test' },
     };
     const review = (status: 'APPROVED' | 'REJECTED' = 'APPROVED') =>
-      service.reviewLeaveRequest(orgId, leaveId, reviewerId, status, {
+      service.reviewLeaveRequest(actor, leaveId, status, {
         reviewNotes: 'Reviewed by manager',
       });
 
@@ -125,6 +128,7 @@ describe('HrService', () => {
         .mockResolvedValueOnce(pendingLeave)
         .mockResolvedValueOnce(null);
       mockPrisma.leaveRequest.update.mockResolvedValue({
+        employee: { employeeCode: 'EMP-1' },
         id: leaveId,
         status: 'APPROVED',
       });
@@ -209,7 +213,7 @@ describe('HrService', () => {
       url: '/api/v1/files/file-1/download',
     });
 
-    const doc = await service.addEmployeeDocument(orgId, empId, {
+    const doc = await service.addEmployeeDocument(actor, empId, {
       title: 'Offer Letter',
       documentType: 'CONTRACT',
       fileId,

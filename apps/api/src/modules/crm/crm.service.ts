@@ -9,6 +9,13 @@ import {
 } from '@nestjs/common';
 
 import { isForeignKeyError } from '../../common/database/database-errors.js';
+import { lockAndFind } from '../../common/database/row-lock.js';
+import { recordAudit, recordUpdate } from '../../common/audit/record-audit.js';
+import {
+  optionalEmail,
+  optionalText,
+} from '../../common/utils/optional-text.js';
+import type { AuthorizationUser } from '../authorization/authorization.service.js';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
 import {
@@ -92,55 +99,103 @@ export class CrmService {
     return toPage(items, total, query);
   }
 
-  async createLead(organizationId: string, userId: string, dto: CreateLeadDto) {
-    return this.prisma.lead.create({
-      data: {
-        organizationId,
-        name: dto.name.trim(),
-        email: dto.email?.trim().toLowerCase(),
-        phone: dto.phone?.trim(),
-        company: dto.company?.trim(),
-        source: dto.source?.trim(),
-        status: dto.status,
-        assignedToId: userId,
-        notes: dto.notes?.trim(),
-      },
+  async createLead(actor: AuthorizationUser, dto: CreateLeadDto) {
+    const { organizationId } = actor;
+    return this.prisma.$transaction(async (tx) => {
+      const lead = await tx.lead.create({
+        data: {
+          organizationId,
+          name: dto.name.trim(),
+          email: optionalEmail(dto.email),
+          phone: optionalText(dto.phone),
+          company: optionalText(dto.company),
+          source: optionalText(dto.source),
+          status: dto.status ?? undefined,
+          assignedToId: actor.sub,
+          notes: optionalText(dto.notes),
+        },
+      });
+      await recordAudit(tx, actor, 'Lead', 'CREATED', lead.id, {
+        name: lead.name,
+      });
+      return lead;
     });
   }
 
-  async updateLead(organizationId: string, id: string, dto: UpdateLeadDto) {
-    await this.assertLeadInOrg(organizationId, id);
-    return this.prisma.lead.update({
-      where: { id },
-      data: {
-        name: dto.name?.trim(),
-        email: dto.email?.trim().toLowerCase(),
-        phone: dto.phone?.trim(),
-        company: dto.company?.trim(),
-        source: dto.source?.trim(),
-        status: dto.status,
-        notes: dto.notes?.trim(),
-      },
+  async updateLead(actor: AuthorizationUser, id: string, dto: UpdateLeadDto) {
+    const { organizationId } = actor;
+    return this.prisma.$transaction(async (tx) => {
+      const before = await lockAndFind(
+        tx,
+        'Lead',
+        { organizationId, id },
+        (where) => tx.lead.findFirst({ where }),
+      );
+      // Converting creates the customer, so it is not a matter of the status.
+      if (
+        dto.status &&
+        dto.status !== before.status &&
+        [dto.status, before.status].includes('CONVERTED')
+      ) {
+        throw new BadRequestException(
+          before.status === 'CONVERTED'
+            ? 'The status of a converted lead cannot be changed'
+            : 'Convert the lead instead of changing its status',
+        );
+      }
+      const lead = await tx.lead.update({
+        where: { id },
+        data: {
+          name: dto.name?.trim(),
+          email: optionalEmail(dto.email),
+          phone: optionalText(dto.phone),
+          company: optionalText(dto.company),
+          source: optionalText(dto.source),
+          status: dto.status ?? undefined,
+          notes: optionalText(dto.notes),
+        },
+      });
+      await recordUpdate(tx, actor, 'Lead', before, lead, {
+        name: lead.name,
+      });
+      return lead;
     });
   }
 
-  async deleteLead(organizationId: string, id: string) {
-    await this.assertLeadInOrg(organizationId, id);
-    await this.prisma.lead.delete({ where: { id } });
+  async deleteLead(actor: AuthorizationUser, id: string) {
+    const { organizationId } = actor;
+    await this.prisma.$transaction(async (tx) => {
+      const lead = await lockAndFind(
+        tx,
+        'Lead',
+        { organizationId, id },
+        (where) => tx.lead.findFirst({ where }),
+      );
+      await tx.lead.delete({ where: { id } });
+      await recordAudit(tx, actor, 'Lead', 'DELETED', id, {
+        name: lead.name,
+      });
+    });
     return { deleted: true, id };
   }
 
-  async convertLead(organizationId: string, id: string) {
-    const lead = await this.assertLeadInOrg(organizationId, id);
-    if (lead.status === 'CONVERTED') {
-      throw new BadRequestException('Lead has already been converted');
-    }
-
-    const parts = lead.name.trim().split(/\s+/);
-    const firstName = parts[0] || lead.name;
-    const lastName = parts.slice(1).join(' ') || 'Contact';
-
+  async convertLead(actor: AuthorizationUser, id: string) {
+    const { organizationId } = actor;
     return this.prisma.$transaction(async (tx) => {
+      const lead = await lockAndFind(
+        tx,
+        'Lead',
+        { organizationId, id },
+        (where) => tx.lead.findFirst({ where }),
+      );
+      if (lead.status === 'CONVERTED') {
+        throw new BadRequestException('Lead has already been converted');
+      }
+
+      const parts = lead.name.trim().split(/\s+/);
+      const firstName = parts[0] || lead.name;
+      const lastName = parts.slice(1).join(' ') || 'Contact';
+
       const customer = await tx.customer.create({
         data: {
           organizationId,
@@ -166,6 +221,14 @@ export class CrmService {
       const updatedLead = await tx.lead.update({
         where: { id: lead.id },
         data: { status: 'CONVERTED' },
+      });
+
+      await recordAudit(tx, actor, 'Customer', 'CREATED', customer.id, {
+        name: customer.name,
+      });
+      await recordAudit(tx, actor, 'Lead', 'CONVERTED', lead.id, {
+        name: lead.name,
+        customerId: customer.id,
       });
 
       return { lead: updatedLead, customer, contact };
@@ -199,33 +262,46 @@ export class CrmService {
     return toPage(items, total, query);
   }
 
-  async createCustomer(organizationId: string, dto: CreateCustomerDto) {
+  async createCustomer(actor: AuthorizationUser, dto: CreateCustomerDto) {
+    const { organizationId } = actor;
     const customFields = await this.customFields.valuesForNew(
       organizationId,
       'CUSTOMER',
       dto.customFields,
     );
-    return this.prisma.customer.create({
-      data: {
-        customFields,
-        organizationId,
-        name: dto.name.trim(),
-        email: dto.email?.trim().toLowerCase(),
-        phone: dto.phone?.trim(),
-        industry: dto.industry?.trim(),
-        address: dto.address?.trim(),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const customer = await tx.customer.create({
+        data: {
+          organizationId,
+          customFields,
+          name: dto.name.trim(),
+          email: optionalEmail(dto.email),
+          phone: optionalText(dto.phone),
+          industry: optionalText(dto.industry),
+          address: optionalText(dto.address),
+        },
+      });
+      await recordAudit(tx, actor, 'Customer', 'CREATED', customer.id, {
+        name: customer.name,
+      });
+      return customer;
     });
   }
 
   async updateCustomer(
-    organizationId: string,
+    actor: AuthorizationUser,
     id: string,
     dto: UpdateCustomerDto,
   ) {
-    await this.assertCustomerInOrg(organizationId, id);
-    return this.prisma.$transaction(async (tx) =>
-      tx.customer.update({
+    const { organizationId } = actor;
+    return this.prisma.$transaction(async (tx) => {
+      const before = await lockAndFind(
+        tx,
+        'Customer',
+        { organizationId, id },
+        (where) => tx.customer.findFirst({ where }),
+      );
+      const customer = await tx.customer.update({
         where: { id },
         data: {
           customFields: await this.customFields.valuesForUpdate(
@@ -236,20 +312,35 @@ export class CrmService {
             dto.customFields,
           ),
           name: dto.name?.trim(),
-          email: dto.email?.trim().toLowerCase(),
-          phone: dto.phone?.trim(),
-          industry: dto.industry?.trim(),
-          address: dto.address?.trim(),
-          isActive: dto.isActive,
+          email: optionalEmail(dto.email),
+          phone: optionalText(dto.phone),
+          industry: optionalText(dto.industry),
+          address: optionalText(dto.address),
+          isActive: dto.isActive ?? undefined,
         },
-      }),
-    );
+      });
+      await recordUpdate(tx, actor, 'Customer', before, customer, {
+        name: customer.name,
+      });
+      return customer;
+    });
   }
 
-  async deleteCustomer(organizationId: string, id: string) {
-    await this.assertCustomerInOrg(organizationId, id);
+  async deleteCustomer(actor: AuthorizationUser, id: string) {
+    const { organizationId } = actor;
     try {
-      await this.prisma.customer.delete({ where: { id } });
+      await this.prisma.$transaction(async (tx) => {
+        const customer = await lockAndFind(
+          tx,
+          'Customer',
+          { organizationId, id },
+          (where) => tx.customer.findFirst({ where }),
+        );
+        await tx.customer.delete({ where: { id } });
+        await recordAudit(tx, actor, 'Customer', 'DELETED', id, {
+          name: customer.name,
+        });
+      });
     } catch (error) {
       if (!isForeignKeyError(error)) throw error;
       throw new ConflictException(
@@ -287,52 +378,75 @@ export class CrmService {
     return toPage(items, total, query);
   }
 
-  async createContact(organizationId: string, dto: CreateContactDto) {
+  async createContact(actor: AuthorizationUser, dto: CreateContactDto) {
+    const { organizationId } = actor;
     await this.assertCustomerInOrg(organizationId, dto.customerId);
-    return this.prisma.contact.create({
-      data: {
-        organizationId,
-        customerId: dto.customerId,
-        firstName: dto.firstName.trim(),
-        lastName: dto.lastName.trim(),
-        email: dto.email?.trim().toLowerCase(),
-        phone: dto.phone?.trim(),
-        title: dto.title?.trim(),
-        isPrimary: dto.isPrimary ?? false,
-      },
-      include: { customer: { select: { id: true, name: true } } },
+    return this.prisma.$transaction(async (tx) => {
+      const contact = await tx.contact.create({
+        data: {
+          organizationId,
+          customerId: dto.customerId,
+          firstName: dto.firstName.trim(),
+          lastName: dto.lastName.trim(),
+          email: optionalEmail(dto.email),
+          phone: optionalText(dto.phone),
+          title: optionalText(dto.title),
+          isPrimary: dto.isPrimary ?? false,
+        },
+        include: { customer: { select: { id: true, name: true } } },
+      });
+      await recordAudit(tx, actor, 'Contact', 'CREATED', contact.id, {
+        name: `${contact.firstName} ${contact.lastName}`,
+      });
+      return contact;
     });
   }
 
   async updateContact(
-    organizationId: string,
+    actor: AuthorizationUser,
     id: string,
     dto: UpdateContactDto,
   ) {
-    const existing = await this.prisma.contact.findFirst({
-      where: { id, organizationId },
-    });
-    if (!existing) throw new NotFoundException('Contact not found');
-
-    return this.prisma.contact.update({
-      where: { id },
-      data: {
-        firstName: dto.firstName?.trim(),
-        lastName: dto.lastName?.trim(),
-        email: dto.email?.trim().toLowerCase(),
-        phone: dto.phone?.trim(),
-        title: dto.title?.trim(),
-        isPrimary: dto.isPrimary,
-      },
+    const { organizationId } = actor;
+    return this.prisma.$transaction(async (tx) => {
+      const before = await lockAndFind(
+        tx,
+        'Contact',
+        { organizationId, id },
+        (where) => tx.contact.findFirst({ where }),
+      );
+      const contact = await tx.contact.update({
+        where: { id },
+        data: {
+          firstName: dto.firstName?.trim(),
+          lastName: dto.lastName?.trim(),
+          email: optionalEmail(dto.email),
+          phone: optionalText(dto.phone),
+          title: optionalText(dto.title),
+          isPrimary: dto.isPrimary ?? undefined,
+        },
+      });
+      await recordUpdate(tx, actor, 'Contact', before, contact, {
+        name: `${contact.firstName} ${contact.lastName}`,
+      });
+      return contact;
     });
   }
 
-  async deleteContact(organizationId: string, id: string) {
-    const existing = await this.prisma.contact.findFirst({
-      where: { id, organizationId },
+  async deleteContact(actor: AuthorizationUser, id: string) {
+    const { organizationId } = actor;
+    await this.prisma.$transaction(async (tx) => {
+      const contact = await lockAndFind(
+        tx,
+        'Contact',
+        { organizationId, id },
+        (where) => tx.contact.findFirst({ where }),
+      );
+      await tx.contact.delete({ where: { id } });
+      await recordAudit(tx, actor, 'Contact', 'DELETED', id, {
+        name: `${contact.firstName} ${contact.lastName}`,
+      });
     });
-    if (!existing) throw new NotFoundException('Contact not found');
-    await this.prisma.contact.delete({ where: { id } });
     return { deleted: true, id };
   }
 
@@ -367,53 +481,78 @@ export class CrmService {
     return toPage(items, total, query);
   }
 
-  async createOpportunity(
-    organizationId: string,
-    userId: string,
-    dto: CreateOpportunityDto,
-  ) {
+  async createOpportunity(actor: AuthorizationUser, dto: CreateOpportunityDto) {
+    const { organizationId } = actor;
     await this.assertCustomerInOrg(organizationId, dto.customerId);
-    return this.prisma.opportunity.create({
-      data: {
-        organizationId,
-        customerId: dto.customerId,
-        title: dto.title.trim(),
-        value: dto.value,
-        stage: dto.stage,
-        expectedCloseDate: dto.expectedCloseDate
-          ? new Date(dto.expectedCloseDate)
-          : undefined,
-        ownerId: userId,
-        notes: dto.notes?.trim(),
-      },
-      include: { customer: { select: { id: true, name: true } } },
+    return this.prisma.$transaction(async (tx) => {
+      const opportunity = await tx.opportunity.create({
+        data: {
+          organizationId,
+          customerId: dto.customerId,
+          title: dto.title.trim(),
+          value: dto.value,
+          stage: dto.stage ?? undefined,
+          expectedCloseDate:
+            dto.expectedCloseDate && new Date(dto.expectedCloseDate),
+          ownerId: actor.sub,
+          notes: optionalText(dto.notes),
+        },
+        include: { customer: { select: { id: true, name: true } } },
+      });
+      await recordAudit(tx, actor, 'Opportunity', 'CREATED', opportunity.id, {
+        title: opportunity.title,
+      });
+      return opportunity;
     });
   }
 
   async updateOpportunity(
-    organizationId: string,
+    actor: AuthorizationUser,
     id: string,
     dto: UpdateOpportunityDto,
   ) {
-    await this.assertOpportunityInOrg(organizationId, id);
-    return this.prisma.opportunity.update({
-      where: { id },
-      data: {
-        title: dto.title?.trim(),
-        value: dto.value,
-        stage: dto.stage,
-        expectedCloseDate: dto.expectedCloseDate
-          ? new Date(dto.expectedCloseDate)
-          : undefined,
-        notes: dto.notes?.trim(),
-      },
-      include: { customer: { select: { id: true, name: true } } },
+    const { organizationId } = actor;
+    return this.prisma.$transaction(async (tx) => {
+      const before = await lockAndFind(
+        tx,
+        'Opportunity',
+        { organizationId, id },
+        (where) => tx.opportunity.findFirst({ where }),
+      );
+      const opportunity = await tx.opportunity.update({
+        where: { id },
+        data: {
+          title: dto.title?.trim(),
+          value: dto.value ?? undefined,
+          stage: dto.stage ?? undefined,
+          // Null clears it.
+          expectedCloseDate:
+            dto.expectedCloseDate && new Date(dto.expectedCloseDate),
+          notes: optionalText(dto.notes),
+        },
+        include: { customer: { select: { id: true, name: true } } },
+      });
+      await recordUpdate(tx, actor, 'Opportunity', before, opportunity, {
+        title: opportunity.title,
+      });
+      return opportunity;
     });
   }
 
-  async deleteOpportunity(organizationId: string, id: string) {
-    await this.assertOpportunityInOrg(organizationId, id);
-    await this.prisma.opportunity.delete({ where: { id } });
+  async deleteOpportunity(actor: AuthorizationUser, id: string) {
+    const { organizationId } = actor;
+    await this.prisma.$transaction(async (tx) => {
+      const opportunity = await lockAndFind(
+        tx,
+        'Opportunity',
+        { organizationId, id },
+        (where) => tx.opportunity.findFirst({ where }),
+      );
+      await tx.opportunity.delete({ where: { id } });
+      await recordAudit(tx, actor, 'Opportunity', 'DELETED', id, {
+        title: opportunity.title,
+      });
+    });
     return { deleted: true, id };
   }
 
@@ -449,11 +588,8 @@ export class CrmService {
     return toPage(items, total, query);
   }
 
-  async createInteraction(
-    organizationId: string,
-    userId: string,
-    dto: CreateInteractionDto,
-  ) {
+  async createInteraction(actor: AuthorizationUser, dto: CreateInteractionDto) {
+    const { organizationId } = actor;
     if (!dto.customerId && !dto.leadId) {
       throw new BadRequestException('Either customerId or leadId is required');
     }
@@ -464,20 +600,26 @@ export class CrmService {
       await this.assertLeadInOrg(organizationId, dto.leadId);
     }
 
-    return this.prisma.interaction.create({
-      data: {
-        organizationId,
-        customerId: dto.customerId,
-        leadId: dto.leadId,
-        type: dto.type,
-        summary: dto.summary.trim(),
-        occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : new Date(),
-        createdById: userId,
-      },
-      include: {
-        customer: { select: { id: true, name: true } },
-        lead: { select: { id: true, name: true } },
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const interaction = await tx.interaction.create({
+        data: {
+          organizationId,
+          customerId: dto.customerId,
+          leadId: dto.leadId,
+          type: dto.type,
+          summary: dto.summary.trim(),
+          occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : new Date(),
+          createdById: actor.sub,
+        },
+        include: {
+          customer: { select: { id: true, name: true } },
+          lead: { select: { id: true, name: true } },
+        },
+      });
+      await recordAudit(tx, actor, 'Interaction', 'CREATED', interaction.id, {
+        type: interaction.type,
+      });
+      return interaction;
     });
   }
 
@@ -507,11 +649,8 @@ export class CrmService {
     return toPage(items, total, query);
   }
 
-  async createFollowUp(
-    organizationId: string,
-    userId: string,
-    dto: CreateFollowUpDto,
-  ) {
+  async createFollowUp(actor: AuthorizationUser, dto: CreateFollowUpDto) {
+    const { organizationId } = actor;
     if (dto.customerId) {
       await this.assertCustomerInOrg(organizationId, dto.customerId);
     }
@@ -522,51 +661,73 @@ export class CrmService {
       await this.assertOpportunityInOrg(organizationId, dto.opportunityId);
     }
 
-    return this.prisma.followUp.create({
-      data: {
-        organizationId,
-        customerId: dto.customerId,
-        leadId: dto.leadId,
-        opportunityId: dto.opportunityId,
-        title: dto.title.trim(),
-        dueDate: new Date(dto.dueDate),
-        assignedToId: userId,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const followUp = await tx.followUp.create({
+        data: {
+          organizationId,
+          customerId: dto.customerId,
+          leadId: dto.leadId,
+          opportunityId: dto.opportunityId,
+          title: dto.title.trim(),
+          dueDate: new Date(dto.dueDate),
+          assignedToId: actor.sub,
+        },
+      });
+      await recordAudit(tx, actor, 'FollowUp', 'CREATED', followUp.id, {
+        title: followUp.title,
+      });
+      return followUp;
     });
   }
 
   async updateFollowUp(
-    organizationId: string,
+    actor: AuthorizationUser,
     id: string,
     dto: UpdateFollowUpDto,
   ) {
-    const existing = await this.prisma.followUp.findFirst({
-      where: { id, organizationId },
-    });
-    if (!existing) throw new NotFoundException('Follow-up not found');
-
-    return this.prisma.followUp.update({
-      where: { id },
-      data: {
-        title: dto.title?.trim(),
-        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
-        isCompleted: dto.isCompleted,
-        completedAt:
-          dto.isCompleted === true
-            ? new Date()
-            : dto.isCompleted === false
-              ? null
-              : undefined,
-      },
+    const { organizationId } = actor;
+    return this.prisma.$transaction(async (tx) => {
+      const before = await lockAndFind(
+        tx,
+        'FollowUp',
+        { organizationId, id },
+        (where) => tx.followUp.findFirst({ where }),
+      );
+      const followUp = await tx.followUp.update({
+        where: { id },
+        data: {
+          title: dto.title?.trim(),
+          dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
+          isCompleted: dto.isCompleted ?? undefined,
+          completedAt:
+            dto.isCompleted === true
+              ? new Date()
+              : dto.isCompleted === false
+                ? null
+                : undefined,
+        },
+      });
+      await recordUpdate(tx, actor, 'FollowUp', before, followUp, {
+        title: followUp.title,
+      });
+      return followUp;
     });
   }
 
-  async deleteFollowUp(organizationId: string, id: string) {
-    const existing = await this.prisma.followUp.findFirst({
-      where: { id, organizationId },
+  async deleteFollowUp(actor: AuthorizationUser, id: string) {
+    const { organizationId } = actor;
+    await this.prisma.$transaction(async (tx) => {
+      const followUp = await lockAndFind(
+        tx,
+        'FollowUp',
+        { organizationId, id },
+        (where) => tx.followUp.findFirst({ where }),
+      );
+      await tx.followUp.delete({ where: { id } });
+      await recordAudit(tx, actor, 'FollowUp', 'DELETED', id, {
+        title: followUp.title,
+      });
     });
-    if (!existing) throw new NotFoundException('Follow-up not found');
-    await this.prisma.followUp.delete({ where: { id } });
     return { deleted: true, id };
   }
 }

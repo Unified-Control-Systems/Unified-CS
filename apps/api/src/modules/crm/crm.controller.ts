@@ -57,11 +57,7 @@ export class CrmController {
   @Post('leads')
   @RequirePermissions('crm.create')
   createLead(@Req() req: AuthenticatedRequest, @Body() dto: CreateLeadDto) {
-    return this.crmService.createLead(
-      req.user.organizationId,
-      req.user.sub,
-      dto,
-    );
+    return this.crmService.createLead(req.user, dto);
   }
 
   @Patch('leads/:id')
@@ -71,7 +67,7 @@ export class CrmController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateLeadDto,
   ) {
-    return this.crmService.updateLead(req.user.organizationId, id, dto);
+    return this.crmService.updateLead(req.user, id, dto);
   }
 
   @Delete('leads/:id')
@@ -80,7 +76,7 @@ export class CrmController {
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.crmService.deleteLead(req.user.organizationId, id);
+    return this.crmService.deleteLead(req.user, id);
   }
 
   @Post('leads/:id/convert')
@@ -89,7 +85,7 @@ export class CrmController {
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.crmService.convertLead(req.user.organizationId, id);
+    return this.crmService.convertLead(req.user, id);
   }
 
   // Customers
@@ -105,7 +101,7 @@ export class CrmController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateCustomerDto,
   ) {
-    return this.crmService.createCustomer(req.user.organizationId, dto);
+    return this.crmService.createCustomer(req.user, dto);
   }
 
   @Patch('customers/:id')
@@ -115,7 +111,7 @@ export class CrmController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateCustomerDto,
   ) {
-    return this.crmService.updateCustomer(req.user.organizationId, id, dto);
+    return this.crmService.updateCustomer(req.user, id, dto);
   }
 
   @Delete('customers/:id')
@@ -124,7 +120,7 @@ export class CrmController {
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.crmService.deleteCustomer(req.user.organizationId, id);
+    return this.crmService.deleteCustomer(req.user, id);
   }
 
   // Contacts
@@ -140,7 +136,7 @@ export class CrmController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateContactDto,
   ) {
-    return this.crmService.createContact(req.user.organizationId, dto);
+    return this.crmService.createContact(req.user, dto);
   }
 
   @Patch('contacts/:id')
@@ -150,7 +146,7 @@ export class CrmController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateContactDto,
   ) {
-    return this.crmService.updateContact(req.user.organizationId, id, dto);
+    return this.crmService.updateContact(req.user, id, dto);
   }
 
   @Delete('contacts/:id')
@@ -159,7 +155,7 @@ export class CrmController {
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.crmService.deleteContact(req.user.organizationId, id);
+    return this.crmService.deleteContact(req.user, id);
   }
 
   // Opportunities
@@ -178,11 +174,7 @@ export class CrmController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateOpportunityDto,
   ) {
-    return this.crmService.createOpportunity(
-      req.user.organizationId,
-      req.user.sub,
-      dto,
-    );
+    return this.crmService.createOpportunity(req.user, dto);
   }
 
   @Patch('opportunities/:id')
@@ -192,7 +184,7 @@ export class CrmController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateOpportunityDto,
   ) {
-    return this.crmService.updateOpportunity(req.user.organizationId, id, dto);
+    return this.crmService.updateOpportunity(req.user, id, dto);
   }
 
   @Delete('opportunities/:id')
@@ -201,7 +193,7 @@ export class CrmController {
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.crmService.deleteOpportunity(req.user.organizationId, id);
+    return this.crmService.deleteOpportunity(req.user, id);
   }
 
   // Interactions
@@ -220,11 +212,7 @@ export class CrmController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateInteractionDto,
   ) {
-    return this.crmService.createInteraction(
-      req.user.organizationId,
-      req.user.sub,
-      dto,
-    );
+    return this.crmService.createInteraction(req.user, dto);
   }
 
   // Follow-ups
@@ -240,11 +228,7 @@ export class CrmController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateFollowUpDto,
   ) {
-    return this.crmService.createFollowUp(
-      req.user.organizationId,
-      req.user.sub,
-      dto,
-    );
+    return this.crmService.createFollowUp(req.user, dto);
   }
 
   @Patch('follow-ups/:id')
@@ -254,7 +238,7 @@ export class CrmController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateFollowUpDto,
   ) {
-    return this.crmService.updateFollowUp(req.user.organizationId, id, dto);
+    return this.crmService.updateFollowUp(req.user, id, dto);
   }
 
   @Delete('follow-ups/:id')
@@ -263,6 +247,6 @@ export class CrmController {
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.crmService.deleteFollowUp(req.user.organizationId, id);
+    return this.crmService.deleteFollowUp(req.user, id);
   }
 }

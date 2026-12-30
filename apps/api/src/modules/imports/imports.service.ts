@@ -146,7 +146,7 @@ export class ImportsService {
     let imported = 0;
     for (const { row, dto } of valid) {
       try {
-        await this.create(user.organizationId, definition.key, dto);
+        await this.create(user, definition.key, dto);
         imported += 1;
       } catch (error) {
         errors.push({ row, messages: [this.explain(error)] });
@@ -179,23 +179,20 @@ export class ImportsService {
     return definition;
   }
 
-  private async create(organizationId: string, key: string, dto: object) {
+  private async create(user: AuthorizationUser, key: string, dto: object) {
     switch (key) {
       case 'customers':
-        return this.crm.createCustomer(
-          organizationId,
-          dto as CreateCustomerDto,
-        );
+        return this.crm.createCustomer(user, dto as CreateCustomerDto);
       case 'products':
         return this.inventory.createProduct(
-          organizationId,
+          user.organizationId,
           dto as CreateProductDto,
         );
       case 'employees':
-        return this.hr.createEmployee(organizationId, dto as CreateEmployeeDto);
+        return this.hr.createEmployee(user, dto as CreateEmployeeDto);
       case 'suppliers':
         return this.inventory.createSupplier(
-          organizationId,
+          user.organizationId,
           dto as CreateSupplierDto,
         );
       default:

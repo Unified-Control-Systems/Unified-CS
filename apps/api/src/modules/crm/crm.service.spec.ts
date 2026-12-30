@@ -8,10 +8,14 @@ describe('CrmService', () => {
   const userId = '22222222-2222-2222-2222-222222222222';
   const leadId = '33333333-3333-3333-3333-333333333333';
 
+  const actor = { sub: userId, organizationId: orgId };
+
   const mockTx = {
-    customer: { create: vi.fn() },
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    auditLog: { create: vi.fn() },
+    customer: { create: vi.fn(), findFirst: vi.fn() },
     contact: { create: vi.fn() },
-    lead: { update: vi.fn() },
+    lead: { findFirst: vi.fn(), update: vi.fn() },
   };
 
   const mockPrisma = {
@@ -79,7 +83,7 @@ describe('CrmService', () => {
   });
 
   it('converts a qualified lead into a customer and primary contact', async () => {
-    mockPrisma.lead.findFirst.mockResolvedValue({
+    mockTx.lead.findFirst.mockResolvedValue({
       id: leadId,
       organizationId: orgId,
       name: 'Vikram Mehta',
@@ -98,7 +102,7 @@ describe('CrmService', () => {
     });
     mockTx.lead.update.mockResolvedValue({ id: leadId, status: 'CONVERTED' });
 
-    const res = await service.convertLead(orgId, leadId);
+    const res = await service.convertLead(actor, leadId);
     expect(res.lead.status).toBe('CONVERTED');
     expect(res.customer.name).toBe('TechVista');
     expect(mockTx.contact.create).toHaveBeenCalledWith(
@@ -114,14 +118,14 @@ describe('CrmService', () => {
 
   it('rejects interaction without customerId or leadId', async () => {
     await expect(
-      service.createInteraction(orgId, userId, { summary: 'Called client' }),
+      service.createInteraction(actor, { summary: 'Called client' }),
     ).rejects.toThrow(BadRequestException);
   });
 
   it('throws NotFoundException when updating a missing customer', async () => {
-    mockPrisma.customer.findFirst.mockResolvedValue(null);
+    mockTx.customer.findFirst.mockResolvedValue(null);
     await expect(
-      service.updateCustomer(orgId, 'missing-id', { name: 'New' }),
+      service.updateCustomer(actor, 'missing-id', { name: 'New' }),
     ).rejects.toThrow(NotFoundException);
   });
 });
