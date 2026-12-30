@@ -23,6 +23,7 @@ const UNPAGED = [
   'departments',
   'finance/accounts',
   'hr/designations',
+  'imports',
   'inventory/categories',
   'inventory/warehouses',
   'roles',
@@ -84,7 +85,8 @@ describe('API standards (e2e)', () => {
       for (const [path, { get: operation }] of Object.entries(docs.paths)) {
         if (!operation || path.includes('{') || path === '/api/v1') continue;
         const route = path.replace('/api/v1/', '');
-        if (route === 'finance/open-invoices') continue; // needs `kind`
+        // These need a parameter.
+        if (['finance/open-invoices', 'search'].includes(route)) continue;
         const { body } = await get(`${route}?pageSize=2`).expect(200);
         if (Array.isArray(body)) unpaged.push(route);
         if (Array.isArray(body.items)) {

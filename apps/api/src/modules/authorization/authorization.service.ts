@@ -145,6 +145,27 @@ export class AuthorizationService {
   }
 
   /**
+   * For routes whose permission depends on the request, so that the guard
+   * cannot check it. Returns everything the user may do.
+   */
+  async requirePermission(
+    user: AuthorizationUser,
+    permission: string,
+  ): Promise<ReadonlySet<string>> {
+    const granted = new Set(await this.getUsablePermissions(user));
+    if (granted.has(permission)) return granted;
+
+    const module = await this.findDisabledModule(user.organizationId, [
+      permission,
+    ]);
+    throw new ForbiddenException(
+      module
+        ? `The ${module} module is turned off for your organization`
+        : 'You do not have the required permissions',
+    );
+  }
+
+  /**
    * Check whether the user can use every required permission.
    */
   async hasPermissions(

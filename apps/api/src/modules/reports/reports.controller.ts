@@ -5,6 +5,7 @@ import {
   Query,
   Req,
   Res,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiOkResponse, ApiProduces } from '@nestjs/swagger';
@@ -15,7 +16,7 @@ import {
   type AuthenticatedUser,
   JwtAuthGuard,
 } from '../auth/guards/jwt-auth.guard.js';
-import { ReportFilterDto, ReportQueryDto } from './reports.dto.js';
+import { ReportExportDto, ReportQueryDto } from './reports.dto.js';
 import { ReportsService } from './reports.service.js';
 
 interface AuthenticatedRequest extends Request {
@@ -50,9 +51,9 @@ export class ReportsController {
   }
 
   @Get(':key/export')
-  @ApiProduces('text/csv')
+  @ApiProduces('text/csv', 'application/pdf')
   @ApiOkResponse({
-    description: 'The rows as CSV',
+    description: 'The rows as CSV or PDF',
     schema: { type: 'string' },
   })
   @RateLimit({
@@ -64,15 +65,22 @@ export class ReportsController {
   async export(
     @Req() request: AuthenticatedRequest,
     @Param('key') key: string,
-    @Query() filter: ReportFilterDto,
+    @Query() { format, ...filter }: ReportExportDto,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const csv = await this.reports.export(request.user, key, filter);
+    const content = await this.reports.export(
+      request.user,
+      key,
+      filter,
+      format,
+    );
     response.set({
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${key}-report.csv"`,
+      'Content-Type':
+        format === 'pdf' ? 'application/pdf' : 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${key}-report.${format}"`,
       'Cache-Control': 'no-store',
     });
-    return csv;
+    // Nest would send a buffer as JSON.
+    return typeof content === 'string' ? content : new StreamableFile(content);
   }
 }

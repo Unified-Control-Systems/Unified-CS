@@ -1,6 +1,6 @@
 import { ValidationPipe } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { NextFunction, Request, Response } from 'express';
+import { json, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 
 import { readCorsOrigins } from './common/http/cors-origins.js';
@@ -40,6 +40,15 @@ export function configureApp(app: NestExpressApplication) {
     exposedHeaders: ['Content-Disposition', 'Retry-After', 'X-Request-Id'],
     maxAge: 600,
   });
+
+  // Other routes keep the default limit of 100 kB. Wrapped, because Nest adds
+  // no parser for them when it finds one of Express itself.
+  const parseImport = json({ limit: '3mb' });
+  app.use(
+    '/api/v1/imports',
+    (request: Request, response: Response, next: NextFunction) =>
+      parseImport(request, response, next),
+  );
 
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.setGlobalPrefix('api/v1');

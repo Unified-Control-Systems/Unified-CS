@@ -162,13 +162,14 @@ export class CustomFieldsService {
     return applyCustomFields(fields, input, rows[0]?.customFields);
   }
 
-  private activeFields(
+  activeFields(
     client: Prisma.TransactionClient,
     organizationId: string,
     entity: CustomFieldEntity,
   ) {
     return client.customField.findMany({
       where: { organizationId, entity, isActive: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
   }
 

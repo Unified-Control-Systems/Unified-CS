@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -20,6 +21,13 @@ export class ReportFilterDto extends PeriodDto {
   @IsString()
   @MaxLength(40)
   status?: string;
+}
+
+export class ReportExportDto extends ReportFilterDto {
+  /** A CSV has up to 10,000 rows, a PDF up to 1,000. */
+  @IsOptional()
+  @IsIn(['csv', 'pdf'])
+  format: 'csv' | 'pdf' = 'csv';
 }
 
 export class ReportQueryDto extends ReportFilterDto {

@@ -12,6 +12,9 @@ import { UsersModule } from './modules/users/users.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 
 import { CustomFieldsModule } from './modules/custom-fields/custom-fields.module.js';
+import { DocumentsModule } from './modules/documents/documents.module.js';
+import { ImportsModule } from './modules/imports/imports.module.js';
+import { SearchModule } from './modules/search/search.module.js';
 import { OrgStructureModule } from './modules/org-structure/org-structure.module.js';
 import { HrModule } from './modules/hr/hr.module.js';
 import { CrmModule } from './modules/crm/crm.module.js';
@@ -42,6 +45,9 @@ import { QueuesModule } from './common/queues/queues.module.js';
     UsersModule,
     OrganizationsModule,
     CustomFieldsModule,
+    DocumentsModule,
+    ImportsModule,
+    SearchModule,
     OrgStructureModule,
     HrModule,
     CrmModule,
