@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 
 import { isForeignKeyError } from '../../common/database/database-errors.js';
+import { CustomFieldsService } from '../custom-fields/custom-fields.service.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
 import {
   CreateContactDto,
@@ -28,7 +29,10 @@ import {
 
 @Injectable()
 export class CrmService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly customFields: CustomFieldsService,
+  ) {}
 
   private async assertCustomerInOrg(
     organizationId: string,
@@ -196,8 +200,14 @@ export class CrmService {
   }
 
   async createCustomer(organizationId: string, dto: CreateCustomerDto) {
+    const customFields = await this.customFields.valuesForNew(
+      organizationId,
+      'CUSTOMER',
+      dto.customFields,
+    );
     return this.prisma.customer.create({
       data: {
+        customFields,
         organizationId,
         name: dto.name.trim(),
         email: dto.email?.trim().toLowerCase(),
@@ -214,17 +224,26 @@ export class CrmService {
     dto: UpdateCustomerDto,
   ) {
     await this.assertCustomerInOrg(organizationId, id);
-    return this.prisma.customer.update({
-      where: { id },
-      data: {
-        name: dto.name?.trim(),
-        email: dto.email?.trim().toLowerCase(),
-        phone: dto.phone?.trim(),
-        industry: dto.industry?.trim(),
-        address: dto.address?.trim(),
-        isActive: dto.isActive,
-      },
-    });
+    return this.prisma.$transaction(async (tx) =>
+      tx.customer.update({
+        where: { id },
+        data: {
+          customFields: await this.customFields.valuesForUpdate(
+            tx,
+            organizationId,
+            'CUSTOMER',
+            id,
+            dto.customFields,
+          ),
+          name: dto.name?.trim(),
+          email: dto.email?.trim().toLowerCase(),
+          phone: dto.phone?.trim(),
+          industry: dto.industry?.trim(),
+          address: dto.address?.trim(),
+          isActive: dto.isActive,
+        },
+      }),
+    );
   }
 
   async deleteCustomer(organizationId: string, id: string) {

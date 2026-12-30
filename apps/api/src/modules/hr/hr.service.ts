@@ -14,6 +14,7 @@ import {
   Prisma,
   type LeaveRequest,
 } from '../../generated/prisma/client.js';
+import { CustomFieldsService } from '../custom-fields/custom-fields.service.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
 import { lockTenantRow } from '../../common/database/row-lock.js';
 import {
@@ -63,7 +64,10 @@ function leaveDaysInYear(
 
 @Injectable()
 export class HrService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly customFields: CustomFieldsService,
+  ) {}
 
   private handleDbError(error: unknown, conflictMessage: string): never {
     if (
@@ -270,9 +274,15 @@ export class HrService {
   async createEmployee(organizationId: string, dto: CreateEmployeeDto) {
     await this.assertEmployeeRelationsInOrg(organizationId, dto);
 
+    const customFields = await this.customFields.valuesForNew(
+      organizationId,
+      'EMPLOYEE',
+      dto.customFields,
+    );
     try {
       return await this.prisma.employee.create({
         data: {
+          customFields,
           organizationId,
           employeeCode: dto.employeeCode.trim().toUpperCase(),
           firstName: dto.firstName.trim(),
@@ -312,27 +322,36 @@ export class HrService {
     await this.assertEmployeeRelationsInOrg(organizationId, dto);
 
     try {
-      return await this.prisma.employee.update({
-        where: { id },
-        data: {
-          firstName: dto.firstName?.trim(),
-          lastName: dto.lastName?.trim(),
-          email: dto.email?.trim().toLowerCase(),
-          phone: dto.phone?.trim(),
-          branchId: dto.branchId,
-          departmentId: dto.departmentId,
-          designationId: dto.designationId,
-          employmentType: dto.employmentType,
-          status: dto.status,
-          address: dto.address?.trim(),
-          emergencyContact: dto.emergencyContact?.trim(),
-        },
-        include: {
-          branch: { select: { id: true, name: true } },
-          department: { select: { id: true, name: true } },
-          designation: { select: { id: true, title: true } },
-        },
-      });
+      return await this.prisma.$transaction(async (tx) =>
+        tx.employee.update({
+          where: { id },
+          data: {
+            customFields: await this.customFields.valuesForUpdate(
+              tx,
+              organizationId,
+              'EMPLOYEE',
+              id,
+              dto.customFields,
+            ),
+            firstName: dto.firstName?.trim(),
+            lastName: dto.lastName?.trim(),
+            email: dto.email?.trim().toLowerCase(),
+            phone: dto.phone?.trim(),
+            branchId: dto.branchId,
+            departmentId: dto.departmentId,
+            designationId: dto.designationId,
+            employmentType: dto.employmentType,
+            status: dto.status,
+            address: dto.address?.trim(),
+            emergencyContact: dto.emergencyContact?.trim(),
+          },
+          include: {
+            branch: { select: { id: true, name: true } },
+            department: { select: { id: true, name: true } },
+            designation: { select: { id: true, title: true } },
+          },
+        }),
+      );
     } catch (error) {
       this.handleDbError(error, 'Employee email already exists');
     }

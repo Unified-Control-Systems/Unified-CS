@@ -2,10 +2,12 @@ import { Prisma } from '../../generated/prisma/client.js';
 
 type LockableTable =
   | 'Branch'
+  | 'Customer'
   | 'Department'
   | 'Employee'
   | 'FinanceAccount'
   | 'FinanceTransaction'
+  | 'Product'
   | 'PurchaseOrder'
   | 'PurchaseRequest'
   | 'Quotation'

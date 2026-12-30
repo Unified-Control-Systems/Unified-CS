@@ -56,7 +56,7 @@ describe('HrService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new HrService(mockPrisma as never);
+    service = new HrService(mockPrisma as never, {} as never);
   });
 
   it('scopes employee list to organizationId', async () => {

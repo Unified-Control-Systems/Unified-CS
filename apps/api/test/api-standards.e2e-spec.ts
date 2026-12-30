@@ -19,6 +19,7 @@ const UNPAGED = [
   'auth/sessions',
   'authorization/permissions',
   'branches',
+  'custom-fields',
   'departments',
   'finance/accounts',
   'hr/designations',

@@ -1,3 +1,4 @@
+import { IsCustomFieldValues } from '../../custom-fields/dto/custom-fields.dto.js';
 import { ListDto } from '../../../common/paging/paging.dto.js';
 import {
   IsBoolean,
@@ -114,6 +115,10 @@ export class CreateCustomerDto {
   @IsString()
   @MaxLength(300)
   address?: string;
+
+  /** Values of custom fields, by field ID. */
+  @IsCustomFieldValues()
+  customFields?: Record<string, unknown>;
 }
 
 export class UpdateCustomerDto {
@@ -145,6 +150,10 @@ export class UpdateCustomerDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  /** Values of custom fields, by field ID. */
+  @IsCustomFieldValues()
+  customFields?: Record<string, unknown>;
 }
 
 export class CreateContactDto {

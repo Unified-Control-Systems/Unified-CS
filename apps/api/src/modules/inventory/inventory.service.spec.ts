@@ -40,7 +40,11 @@ describe('InventoryService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new InventoryService(mockPrisma as never, mockLedger as never);
+    service = new InventoryService(
+      mockPrisma as never,
+      {} as never,
+      mockLedger as never,
+    );
   });
 
   it('rejects duplicate product SKU within an organization', async () => {

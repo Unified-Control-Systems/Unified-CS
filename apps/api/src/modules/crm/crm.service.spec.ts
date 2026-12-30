@@ -62,7 +62,7 @@ describe('CrmService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new CrmService(mockPrisma as never);
+    service = new CrmService(mockPrisma as never, {} as never);
   });
 
   it('scopes leads to organizationId', async () => {

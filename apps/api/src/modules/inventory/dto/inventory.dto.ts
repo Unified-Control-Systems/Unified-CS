@@ -1,3 +1,4 @@
+import { IsCustomFieldValues } from '../../custom-fields/dto/custom-fields.dto.js';
 import { ListDto } from '../../../common/paging/paging.dto.js';
 import { Type } from 'class-transformer';
 import {
@@ -117,6 +118,10 @@ export class CreateProductDto {
   @IsInt()
   @Min(0)
   reorderLevel?: number;
+
+  /** Values of custom fields, by field ID. */
+  @IsCustomFieldValues()
+  customFields?: Record<string, unknown>;
 }
 
 export class UpdateProductDto {
@@ -169,6 +174,10 @@ export class UpdateProductDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  /** Values of custom fields, by field ID. */
+  @IsCustomFieldValues()
+  customFields?: Record<string, unknown>;
 }
 
 export class CreateWarehouseDto {

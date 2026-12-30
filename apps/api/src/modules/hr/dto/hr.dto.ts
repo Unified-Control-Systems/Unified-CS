@@ -1,3 +1,4 @@
+import { IsCustomFieldValues } from '../../custom-fields/dto/custom-fields.dto.js';
 import { ListDto } from '../../../common/paging/paging.dto.js';
 import {
   IsBoolean,
@@ -114,6 +115,10 @@ export class CreateEmployeeDto {
   @IsString()
   @MaxLength(150)
   emergencyContact?: string;
+
+  /** Values of custom fields, by field ID. */
+  @IsCustomFieldValues()
+  customFields?: Record<string, unknown>;
 }
 
 export class UpdateEmployeeDto {
@@ -167,6 +172,10 @@ export class UpdateEmployeeDto {
   @IsString()
   @MaxLength(150)
   emergencyContact?: string;
+
+  /** Values of custom fields, by field ID. */
+  @IsCustomFieldValues()
+  customFields?: Record<string, unknown>;
 }
 
 export class RecordAttendanceDto {

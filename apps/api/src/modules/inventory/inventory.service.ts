@@ -13,6 +13,7 @@ import {
   StockTransferStatus,
 } from '../../generated/prisma/client.js';
 import { isForeignKeyError } from '../../common/database/database-errors.js';
+import { CustomFieldsService } from '../custom-fields/custom-fields.service.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
 import { generateDocumentNumber } from '../../common/utils/document-number.js';
 import { lockTenantRow } from '../../common/database/row-lock.js';
@@ -38,6 +39,7 @@ import { StockLedgerService } from './stock-ledger.service.js';
 export class InventoryService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly customFields: CustomFieldsService,
     private readonly stockLedger: StockLedgerService,
   ) {}
 
@@ -224,8 +226,14 @@ export class InventoryService {
       await this.assertCategoryInOrg(organizationId, dto.categoryId);
     }
 
+    const customFields = await this.customFields.valuesForNew(
+      organizationId,
+      'PRODUCT',
+      dto.customFields,
+    );
     return this.prisma.product.create({
       data: {
+        customFields,
         organizationId,
         sku,
         name: dto.name.trim(),
@@ -254,24 +262,33 @@ export class InventoryService {
       await this.assertCategoryInOrg(organizationId, dto.categoryId);
     }
 
-    return this.prisma.product.update({
-      where: { id },
-      data: {
-        sku: dto.sku?.trim().toUpperCase(),
-        name: dto.name?.trim(),
-        categoryId: dto.categoryId,
-        barcode: dto.barcode?.trim(),
-        description: dto.description?.trim(),
-        unitOfMeasure: dto.unitOfMeasure?.trim().toUpperCase(),
-        costPrice: dto.costPrice,
-        sellingPrice: dto.sellingPrice,
-        reorderLevel: dto.reorderLevel,
-        isActive: dto.isActive,
-      },
-      include: {
-        category: { select: { id: true, name: true, code: true } },
-      },
-    });
+    return this.prisma.$transaction(async (tx) =>
+      tx.product.update({
+        where: { id },
+        data: {
+          customFields: await this.customFields.valuesForUpdate(
+            tx,
+            organizationId,
+            'PRODUCT',
+            id,
+            dto.customFields,
+          ),
+          sku: dto.sku?.trim().toUpperCase(),
+          name: dto.name?.trim(),
+          categoryId: dto.categoryId,
+          barcode: dto.barcode?.trim(),
+          description: dto.description?.trim(),
+          unitOfMeasure: dto.unitOfMeasure?.trim().toUpperCase(),
+          costPrice: dto.costPrice,
+          sellingPrice: dto.sellingPrice,
+          reorderLevel: dto.reorderLevel,
+          isActive: dto.isActive,
+        },
+        include: {
+          category: { select: { id: true, name: true, code: true } },
+        },
+      }),
+    );
   }
 
   async deleteProduct(organizationId: string, id: string) {
