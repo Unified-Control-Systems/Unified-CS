@@ -55,29 +55,31 @@ restore the backup.
 
 `docker-compose.prod.yml` reads these from `.env`. Never commit that file.
 
-| Variable                                                                            | Meaning                                                                                       | Default        |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------- |
-| `POSTGRES_PASSWORD`                                                                 | Database password. **Required**. Use letters and digits only, as it becomes part of a URL     |                |
-| `JWT_ACCESS_SECRET`                                                                 | Signs access tokens, at least 32 characters. **Required**                                     |                |
-| `WEB_APP_URL`                                                                       | Public address of the web app, used in emailed links                                          |                |
-| `POSTGRES_USER`, `POSTGRES_DB`                                                      | Database user and name                                                                        | `unified_cs`   |
-| `API_PORT`, `WEB_PORT`                                                              | Published ports                                                                               | `4000`, `3000` |
-| `API_IMAGE`, `WEB_IMAGE`                                                            | Images to run                                                                                 | Built locally  |
-| `NEXT_PUBLIC_API_URL`                                                               | Fallback API address built into the web image. Compose sets `API_URL`, which wins             |                |
-| `TRUST_PROXY`                                                                       | Proxies whose `X-Forwarded-For` the API believes: a hop count or addresses; `true` is refused | `uniquelocal`  |
-| `STORAGE_DRIVER`                                                                    | `local` or `s3`                                                                               | `local`        |
-| `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | S3 storage                                                                                    |                |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`  | Outgoing email                                                                                |                |
-| `LOG_LEVEL`                                                                         | Detail of the logs                                                                            | `info`         |
-| `ALERT_WEBHOOK_URL`                                                                 | Receives server errors                                                                        |                |
+| Variable                                                                            | Meaning                                                                                                                                                      | Default        |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------- |
+| `POSTGRES_PASSWORD`                                                                 | Database password. **Required**. Use letters and digits only, as it becomes part of a URL                                                                    |                |
+| `JWT_ACCESS_SECRET`                                                                 | Signs access tokens, at least 32 characters. **Required**                                                                                                    |                |
+| `WEB_APP_URL`                                                                       | Public address of the web app, used in emailed links                                                                                                         |                |
+| `POSTGRES_USER`, `POSTGRES_DB`                                                      | Database user and name                                                                                                                                       | `unified_cs`   |
+| `API_PORT`, `WEB_PORT`                                                              | Published ports                                                                                                                                              | `4000`, `3000` |
+| `API_IMAGE`, `WEB_IMAGE`                                                            | Images to run                                                                                                                                                | Built locally  |
+| `NEXT_PUBLIC_API_URL`                                                               | Fallback API address built into the web image. Compose sets `API_URL`, which wins                                                                            |                |
+| `TRUST_PROXY`                                                                       | Proxies whose `X-Forwarded-For` the API believes: a hop count or addresses; `true` is refused                                                                | `uniquelocal`  |
+| `STORAGE_DRIVER`                                                                    | `local` or `s3`                                                                                                                                              | `local`        |
+| `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | S3 storage                                                                                                                                                   |                |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`  | Outgoing email                                                                                                                                               |                |
+| `CORS_ORIGINS`                                                                      | Other websites whose pages may call the API, such as `https://app.example.com`, comma separated. The web app does not need it. A wrong value stops the start | None           |
+| `API_DOCS`                                                                          | `true` shows Swagger UI at `/api/docs`                                                                                                                       | Off            |
+| `LOG_LEVEL`                                                                         | Detail of the logs                                                                                                                                           | `info`         |
+| `ALERT_WEBHOOK_URL`                                                                 | Receives server errors                                                                                                                                       |                |
 
 Without Compose, the API also reads `DATABASE_URL`, `PORT`, `UPLOAD_DIR`,
 `REDIS_URL` or `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` and `REDIS_DB`, and
 `S3_FORCE_PATH_STYLE`. Compose does not pass the last one on, so S3 services that
 need it require a change there.
 
-`JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`, `JWT_REFRESH_SECRET` and
-`CORS_ORIGINS` appear in the configuration files but have no effect. Token
+`JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN` and `JWT_REFRESH_SECRET`
+appear in the configuration files but have no effect. Token
 lifetimes are fixed at 15 minutes and 7 days.
 
 ## Email

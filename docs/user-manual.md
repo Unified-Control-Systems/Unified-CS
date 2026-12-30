@@ -29,6 +29,14 @@ all others**.
 A password needs at least 10 characters with a capital letter, a number and a
 special character.
 
+## Long lists
+
+Lists show 20 entries at a time; use **Previous** and **Next** below them. Once a
+list has more than one page, a search box appears above it. It looks through all
+pages, and several words narrow the result. Where you choose a customer, product,
+supplier or employee from more than 100, a search box above the choice finds the
+others.
+
 ## Administration
 
 Open **Organization**, **Branches**, **Users** or **Roles** in the menu.

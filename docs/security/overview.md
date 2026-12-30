@@ -89,6 +89,19 @@ limits.
 "Address" is the client's IP address. Behind a proxy it is correct only if
 `TRUST_PROXY` names that proxy; see the [deployment guide](../deployment.md#environment-variables).
 
+## Browser protections
+
+- Both apps send a content security policy, refuse to be shown inside another
+  page, and turn off guessing of file types. The web app loads scripts, styles and
+  data only from its own address and does not pass its addresses on to other
+  sites.
+- Answers of the API are not stored in caches.
+- Both ask browsers to use only HTTPS from the first HTTPS visit on.
+- The web app calls the API from its server, so pages of other websites are
+  refused by the API unless they are listed in `CORS_ORIGINS`. Cookies are never
+  accepted that way.
+- The Swagger page is off in production unless `API_DOCS` is `true`.
+
 ## Files
 
 - At most 10 MB; PDF, PNG, JPEG, WebP, plain text, DOCX and XLSX.
@@ -112,7 +125,8 @@ cancelling an order are not audited yet.
 ## Known limits
 
 - No multi-factor authentication.
-- No security headers such as a content security policy.
+- The web app's content security policy allows inline scripts, which Next.js
+  needs, so it does not stop every injected script.
 - Protection against cross-site requests rests on `SameSite` cookies; there is no
   separate token.
 - The type of an uploaded file is the one the client declares. Content is not

@@ -107,7 +107,8 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
   accepts several.
 - Many records can be created but not edited in the web app, although the API can
   edit them.
-- Most lists are not paged.
+- Lists have a fixed order. The API filters most of them by status, but the web
+  app offers only search.
 - Only low stock creates a notification.
 - HR and CRM changes are not in the audit log.
 - Leave limits are fixed in code, and weekends and holidays count as leave days.
