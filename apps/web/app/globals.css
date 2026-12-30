@@ -1529,7 +1529,13 @@ a {
     gap: 7px;
   }
 
-  .global-search,
+  /* The page shows its title below, and the search needs the space. */
+  .global-search {
+    width: 140px;
+  }
+
+  .breadcrumb,
+  .search-shortcut,
   .profile-copy,
   .profile-divider,
   .profile-menu > svg {
@@ -1578,6 +1584,30 @@ a {
   border-radius: 10px;
   background: var(--surface);
   box-shadow: 0 12px 35px rgb(0 0 0 / 12%);
+}
+
+.search-popover {
+  width: 360px;
+  max-height: min(460px, calc(100vh - 90px));
+  overflow-y: auto;
+  font-size: 13px;
+}
+
+.search-group {
+  padding: 10px 14px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.search-result {
+  display: block;
+  padding: 7px 14px;
+}
+
+.search-result:hover,
+.search-result[aria-selected="true"] {
+  background: var(--surface-hover);
 }
 
 .profile-popover {

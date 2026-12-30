@@ -108,8 +108,15 @@ describe('Reports page', () => {
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     expect(mockErpDownload).toHaveBeenCalledWith(
-      'reports/sales/export?branchId=b-1&status=FULFILLED',
+      'reports/sales/export?branchId=b-1&status=FULFILLED&format=csv',
       expect.stringMatching(/^sales-report-.*\.csv$/),
+    );
+    const pdf = await screen.findByRole('button', { name: 'Export PDF' });
+    await waitFor(() => expect(pdf).toBeEnabled());
+    await user.click(pdf);
+    expect(mockErpDownload).toHaveBeenLastCalledWith(
+      'reports/sales/export?branchId=b-1&status=FULFILLED&format=pdf',
+      expect.stringMatching(/^sales-report-.*\.pdf$/),
     );
   });
 
@@ -257,29 +264,35 @@ it.each([
   expect(axisTop(largest)).toBeCloseTo(top);
 });
 
-it('passes a CSV file through the proxy unchanged', async () => {
-  const csv = '\uFEFFName\r\nZoë\r\n';
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
-      async () =>
-        new Response(csv, {
-          headers: {
-            'Content-Type': 'text/csv; charset=utf-8',
-            'Content-Disposition': 'attachment; filename="sales-report.csv"',
-          },
-        }),
-    ),
-  );
-  const response = await proxy(
-    new NextRequest('http://web.test/api/erp/reports/sales/export', {
-      headers: { cookie: 'unified_access_token=token' },
-    }),
-    { params: Promise.resolve({ path: ['reports', 'sales', 'export'] }) },
-  );
+it.each([
+  ['text/csv; charset=utf-8', Buffer.from('\uFEFFName\r\nZoë\r\n')],
+  ['application/pdf', Buffer.from([0x25, 0x50, 0x44, 0x46, 0xff, 0x00])],
+])(
+  'passes a file of type %s through the proxy unchanged',
+  async (type, file) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(file, {
+            headers: {
+              'Content-Type': type,
+              'Content-Disposition': 'attachment; filename="sales-report.csv"',
+            },
+          }),
+      ),
+    );
+    const response = await proxy(
+      new NextRequest('http://web.test/api/erp/reports/sales/export', {
+        headers: { cookie: 'unified_access_token=token' },
+      }),
+      { params: Promise.resolve({ path: ['reports', 'sales', 'export'] }) },
+    );
 
-  expect(response.headers.get('content-disposition')).toContain(
-    'sales-report.csv',
-  );
-  expect(Buffer.from(await response.arrayBuffer()).toString()).toBe(csv);
-});
+    expect(response.headers.get('content-disposition')).toContain(
+      'sales-report.csv',
+    );
+    expect(response.headers.get('content-type')).toBe(type);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(file);
+  },
+);

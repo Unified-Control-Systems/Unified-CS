@@ -62,7 +62,7 @@ export function ReportView({
 }) {
   const [filter, setFilter] = useState(NO_FILTER);
   const [page, setPage] = useState(1);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<"csv" | "pdf" | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const query = new URLSearchParams(
@@ -78,18 +78,18 @@ export function ReportView({
     setExportError(null);
   }
 
-  async function download() {
-    setExporting(true);
+  async function download(type: "csv" | "pdf") {
+    setExporting(type);
     setExportError(null);
     try {
       await erpDownload(
-        `reports/${report.key}/export?${query}`,
-        `${report.key}-report-${format.today()}.csv`,
+        `reports/${report.key}/export?${new URLSearchParams([...query, ["format", type]])}`,
+        `${report.key}-report-${format.today()}.${type}`,
       );
     } catch (err) {
       setExportError(errorText(err, "Failed to export the report"));
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   }
 
@@ -166,15 +166,22 @@ export function ReportView({
               ))}
             </SelectField>
           )}
-          <button
-            type="button"
-            className="button ml-auto disabled:opacity-50"
-            disabled={exporting || !data?.total}
-            onClick={() => void download()}
-          >
-            <Download size={14} aria-hidden />
-            {exporting ? "Exporting..." : "Export CSV"}
-          </button>
+          <div className="ml-auto flex gap-2">
+            {(["csv", "pdf"] as const).map((type) => (
+              <button
+                key={type}
+                type="button"
+                className="button disabled:opacity-50"
+                disabled={exporting !== null || !data?.total}
+                onClick={() => void download(type)}
+              >
+                <Download size={14} aria-hidden />
+                {exporting === type
+                  ? "Exporting..."
+                  : `Export ${type.toUpperCase()}`}
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 

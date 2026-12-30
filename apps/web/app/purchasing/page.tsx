@@ -11,8 +11,10 @@ import {
   X,
 } from "lucide-react";
 
+import { FromLink, tabFromLink, type PageLink } from "@/components/from-link";
 import { AppShell } from "@/components/layout/app-shell";
 import { PagedSection } from "@/components/paged-section";
+import { PdfButton } from "@/components/pdf-button";
 import { RecordSelect } from "@/components/record-select";
 import {
   erpFetch,
@@ -108,9 +110,21 @@ async function fetchAll() {
 }
 
 export default function PurchasingPage() {
+  return <FromLink>{(link) => <PurchasingScreen link={link} />}</FromLink>;
+}
+
+function PurchasingScreen({ link }: { link: PageLink }) {
   const [session, setSession] = useState<ShellSession>({});
   const { date, money } = useOrganizationFormat();
-  const [tab, setTab] = useState<TabKey>("orders");
+  const linkedTab = tabFromLink<TabKey>(
+    link,
+    "orders",
+    "requests",
+    "receipts",
+    "invoices",
+  );
+  const [tab, setTab] = useState<TabKey>(linkedTab);
+  const searchFor = (key: TabKey) => (key === linkedTab ? link.search : "");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // A new version loads what is on the screen again.
@@ -124,6 +138,7 @@ export default function PurchasingPage() {
   const orders = usePagedList<PurchaseOrder>(
     tab === "orders" ? "purchasing/orders" : null,
     version,
+    searchFor("orders"),
   );
   const receipts = usePagedList<GoodsReceipt>(
     tab === "receipts" ? "purchasing/receipts" : null,
@@ -526,6 +541,11 @@ export default function PurchasingPage() {
                           <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium">
                             {po.status}
                           </span>
+                          <PdfButton
+                            path={`purchasing/orders/${po.id}/pdf`}
+                            number={po.poNumber}
+                            onError={setError}
+                          />
                           {can("purchasing.update") &&
                             po.status === "DRAFT" && (
                               <button

@@ -12,12 +12,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   Menu,
-  Search,
   Bell,
   Sun,
   Moon,
   ChevronDown,
-  Command,
   Settings,
   ShieldCheck,
   LogOut,
@@ -26,6 +24,7 @@ import {
 } from "lucide-react";
 
 import type { DashboardUser } from "./app-shell";
+import { GlobalSearch } from "./global-search";
 import { areaName } from "./sidebar";
 
 interface TopbarProps {
@@ -307,20 +306,7 @@ export function Topbar({
       </div>
 
       <div className="topbar-right">
-        {/* Global search */}
-        <label className="global-search">
-          <Search size={17} className="muted-icon" />
-
-          <input
-            type="search"
-            placeholder="Search anything..."
-            aria-label="Search"
-          />
-
-          <span className="search-shortcut">
-            <Command size={11} /> K
-          </span>
-        </label>
+        <GlobalSearch />
 
         <div className="topbar-divider" />
 

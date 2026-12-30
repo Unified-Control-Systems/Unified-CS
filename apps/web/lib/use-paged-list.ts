@@ -22,11 +22,16 @@ export function useSettled(value: string, milliseconds = 300): string {
 
 /**
  * One page of a list, with its search. Pass null as the path while the list
- * is not shown. A changed `refreshKey` loads the page again.
+ * is not shown. A changed `refreshKey` loads the page again. The list starts
+ * with `initialSearch`.
  */
-export function usePagedList<T>(path: string | null, refreshKey = 0) {
+export function usePagedList<T>(
+  path: string | null,
+  refreshKey = 0,
+  initialSearch = "",
+) {
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const settledSearch = useSettled(search.trim());
 
   const query = new URLSearchParams({
@@ -39,7 +44,7 @@ export function usePagedList<T>(path: string | null, refreshKey = 0) {
   );
 
   // Stays set, so that the search box does not vanish while it is used.
-  const [isSearchable, setIsSearchable] = useState(false);
+  const [isSearchable, setIsSearchable] = useState(initialSearch !== "");
   if (data && data.totalPages > 1 && !isSearchable) setIsSearchable(true);
 
   // The last entry of the last page may have gone in the meantime.

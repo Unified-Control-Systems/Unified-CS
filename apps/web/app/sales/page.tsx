@@ -10,8 +10,10 @@ import {
   ShoppingCart,
 } from "lucide-react";
 
+import { FromLink, tabFromLink, type PageLink } from "@/components/from-link";
 import { AppShell } from "@/components/layout/app-shell";
 import { PagedSection } from "@/components/paged-section";
+import { PdfButton } from "@/components/pdf-button";
 import { RecordSelect } from "@/components/record-select";
 import {
   erpFetch,
@@ -100,9 +102,20 @@ async function fetchAll() {
 }
 
 export default function SalesPage() {
+  return <FromLink>{(link) => <SalesScreen link={link} />}</FromLink>;
+}
+
+function SalesScreen({ link }: { link: PageLink }) {
   const [session, setSession] = useState<ShellSession>({});
   const { money } = useOrganizationFormat();
-  const [tab, setTab] = useState<TabKey>("orders");
+  const linkedTab = tabFromLink<TabKey>(
+    link,
+    "orders",
+    "quotations",
+    "invoices",
+  );
+  const [tab, setTab] = useState<TabKey>(linkedTab);
+  const searchFor = (key: TabKey) => (key === linkedTab ? link.search : "");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // A new version loads what is on the screen again.
@@ -112,14 +125,17 @@ export default function SalesPage() {
   const quotations = usePagedList<Quotation>(
     tab === "quotations" ? "sales/quotations" : null,
     version,
+    searchFor("quotations"),
   );
   const orders = usePagedList<SalesOrder>(
     tab === "orders" ? "sales/orders" : null,
     version,
+    searchFor("orders"),
   );
   const invoices = usePagedList<SalesInvoice>(
     tab === "invoices" ? "sales/invoices" : null,
     version,
+    searchFor("invoices"),
   );
 
   const [permissions, setPermissions] = useState<string[]>([]);
@@ -398,6 +414,11 @@ export default function SalesPage() {
                           <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium">
                             {qt.status}
                           </span>
+                          <PdfButton
+                            path={`sales/quotations/${qt.id}/pdf`}
+                            number={qt.quotationNumber}
+                            onError={setError}
+                          />
                           {canConvert &&
                             qt.status !== "REJECTED" &&
                             qt.status !== "EXPIRED" &&
@@ -676,6 +697,11 @@ export default function SalesPage() {
                           <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium">
                             {inv.status}
                           </span>
+                          <PdfButton
+                            path={`sales/invoices/${inv.id}/pdf`}
+                            number={inv.invoiceNumber}
+                            onError={setError}
+                          />
                           {can("sales.invoice") &&
                             inv.status !== "PAID" &&
                             inv.status !== "VOID" && (

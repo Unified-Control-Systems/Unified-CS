@@ -15,6 +15,7 @@ import {
   CustomFieldInputs,
   RecordCustomFields,
 } from "@/components/custom-fields";
+import { FromLink, tabFromLink, type PageLink } from "@/components/from-link";
 import { AppShell } from "@/components/layout/app-shell";
 import { PagedSection } from "@/components/paged-section";
 import { RecordSelect } from "@/components/record-select";
@@ -93,9 +94,21 @@ interface FollowUp {
 type TabKey = "leads" | "customers" | "opportunities" | "activity";
 
 export default function CrmPage() {
+  return <FromLink>{(link) => <CrmScreen link={link} />}</FromLink>;
+}
+
+function CrmScreen({ link }: { link: PageLink }) {
   const [session, setSession] = useState<ShellSession>({});
   const { date, day, money, today } = useOrganizationFormat();
-  const [tab, setTab] = useState<TabKey>("leads");
+  const linkedTab = tabFromLink<TabKey>(
+    link,
+    "leads",
+    "customers",
+    "opportunities",
+    "activity",
+  );
+  const [tab, setTab] = useState<TabKey>(linkedTab);
+  const searchFor = (key: TabKey) => (key === linkedTab ? link.search : "");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // A new version loads what is on the screen again.
@@ -113,6 +126,7 @@ export default function CrmPage() {
   const customers = usePagedList<Customer>(
     tab === "customers" ? "crm/customers" : null,
     version,
+    searchFor("customers"),
   );
   const contacts = usePagedList<Contact>(
     tab === "customers" ? "crm/contacts" : null,

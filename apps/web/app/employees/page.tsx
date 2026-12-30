@@ -17,6 +17,7 @@ import {
   CustomFieldInputs,
   RecordCustomFields,
 } from "@/components/custom-fields";
+import { FromLink, tabFromLink, type PageLink } from "@/components/from-link";
 import { AppShell } from "@/components/layout/app-shell";
 import { PagedSection } from "@/components/paged-section";
 import { RecordSelect } from "@/components/record-select";
@@ -128,9 +129,21 @@ async function fetchHrData() {
 }
 
 export default function EmployeesPage() {
+  return <FromLink>{(link) => <EmployeesScreen link={link} />}</FromLink>;
+}
+
+function EmployeesScreen({ link }: { link: PageLink }) {
   const [session, setSession] = useState<ShellSession>({});
   const { day, today } = useOrganizationFormat();
-  const [tab, setTab] = useState<TabKey>("employees");
+  const linkedTab = tabFromLink<TabKey>(
+    link,
+    "employees",
+    "designations",
+    "attendance",
+    "leaves",
+  );
+  const [tab, setTab] = useState<TabKey>(linkedTab);
+  const searchFor = (key: TabKey) => (key === linkedTab ? link.search : "");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // A new version loads what is on the screen again.
@@ -144,6 +157,7 @@ export default function EmployeesPage() {
   const employees = usePagedList<Employee>(
     tab === "employees" ? "hr/employees" : null,
     version,
+    searchFor("employees"),
   );
   const attendance = usePagedList<AttendanceRecord>(
     tab === "attendance" ? "hr/attendance" : null,

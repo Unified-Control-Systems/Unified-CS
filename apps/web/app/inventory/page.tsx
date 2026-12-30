@@ -16,6 +16,7 @@ import {
   CustomFieldInputs,
   RecordCustomFields,
 } from "@/components/custom-fields";
+import { FromLink, tabFromLink, type PageLink } from "@/components/from-link";
 import { AppShell } from "@/components/layout/app-shell";
 import { PagedSection } from "@/components/paged-section";
 import { RecordSelect } from "@/components/record-select";
@@ -123,9 +124,21 @@ async function fetchAll() {
 }
 
 export default function InventoryPage() {
+  return <FromLink>{(link) => <InventoryScreen link={link} />}</FromLink>;
+}
+
+function InventoryScreen({ link }: { link: PageLink }) {
   const [session, setSession] = useState<ShellSession>({});
   const { money } = useOrganizationFormat();
-  const [tab, setTab] = useState<TabKey>("catalog");
+  const linkedTab = tabFromLink<TabKey>(
+    link,
+    "catalog",
+    "stock",
+    "operations",
+    "suppliers",
+  );
+  const [tab, setTab] = useState<TabKey>(linkedTab);
+  const searchFor = (key: TabKey) => (key === linkedTab ? link.search : "");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // A new version loads what is on the screen again.
@@ -139,10 +152,12 @@ export default function InventoryPage() {
   const products = usePagedList<Product>(
     tab === "catalog" ? "inventory/products" : null,
     version,
+    searchFor("catalog"),
   );
   const suppliers = usePagedList<Supplier>(
     tab === "suppliers" ? "inventory/suppliers" : null,
     version,
+    searchFor("suppliers"),
   );
   const stocks = usePagedList<StockLevel>(
     tab === "stock" ? "inventory/stock" : null,
