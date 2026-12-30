@@ -3,7 +3,6 @@ import type { DashboardUser } from "@/components/layout/app-shell";
 export interface ShellSession {
   currentUser?: DashboardUser;
   organizationName?: string;
-  unreadNotifications?: number;
 }
 
 async function request(path: string, options?: RequestInit) {
@@ -66,7 +65,6 @@ export async function loadShellSession(): Promise<ShellSession> {
     return {
       currentUser: data.currentUser,
       organizationName: data.organization?.name,
-      unreadNotifications: data.unreadNotifications ?? 0,
     };
   } catch {
     return {};

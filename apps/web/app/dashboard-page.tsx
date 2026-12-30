@@ -600,7 +600,6 @@ export default function DashboardPage() {
     <AppShell
       currentUser={dashboard.currentUser}
       organizationName={dashboard.organization.name}
-      unreadNotifications={dashboard.unreadNotifications}
     >
       <div className="page-heading">
         <div>

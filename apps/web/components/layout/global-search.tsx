@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { Command, Search } from "lucide-react";
 
+import { isOpenAddress } from "@/components/from-link";
 import { useErpData } from "@/lib/use-erp-data";
 import { useSettled } from "@/lib/use-paged-list";
 
@@ -98,11 +99,7 @@ export function GlobalSearch() {
     setText("");
     setActive(-1);
     input.current?.blur();
-    // The router does nothing for the address that is already open, although
-    // the page may show something else by now.
-    if (window.location.pathname + window.location.search === href) {
-      window.location.reload();
-    }
+    if (isOpenAddress(href)) window.location.reload();
   }
 
   return (

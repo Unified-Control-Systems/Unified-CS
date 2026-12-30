@@ -386,7 +386,6 @@ function CrmScreen({ link }: { link: PageLink }) {
     <AppShell
       currentUser={session.currentUser}
       organizationName={session.organizationName}
-      unreadNotifications={session.unreadNotifications}
     >
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">

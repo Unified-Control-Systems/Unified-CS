@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, type ReactNode } from "react";
@@ -16,14 +15,12 @@ interface AppShellProps {
   children: ReactNode;
   currentUser?: DashboardUser;
   organizationName?: string;
-  unreadNotifications?: number;
 }
 
 export function AppShell({
   children,
   currentUser,
   organizationName,
-  unreadNotifications = 0,
 }: AppShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -40,7 +37,6 @@ export function AppShell({
         <Topbar
           onMenuClick={() => setMobileOpen(true)}
           currentUser={currentUser}
-          unreadNotifications={unreadNotifications}
         />
 
         <main className="main-content">{children}</main>

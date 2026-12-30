@@ -134,6 +134,7 @@ function PurchasingScreen({ link }: { link: PageLink }) {
   const requests = usePagedList<PurchaseRequest>(
     tab === "requests" ? "purchasing/requests" : null,
     version,
+    searchFor("requests"),
   );
   const orders = usePagedList<PurchaseOrder>(
     tab === "orders" ? "purchasing/orders" : null,
@@ -147,6 +148,7 @@ function PurchasingScreen({ link }: { link: PageLink }) {
   const invoices = usePagedList<SupplierInvoice>(
     tab === "invoices" ? "purchasing/invoices" : null,
     version,
+    searchFor("invoices"),
   );
 
   const [permissions, setPermissions] = useState<string[]>([]);
@@ -342,7 +344,6 @@ function PurchasingScreen({ link }: { link: PageLink }) {
     <AppShell
       currentUser={session.currentUser}
       organizationName={session.organizationName}
-      unreadNotifications={session.unreadNotifications}
     >
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">

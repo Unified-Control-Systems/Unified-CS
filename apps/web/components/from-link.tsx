@@ -42,3 +42,12 @@ export function tabFromLink<Tab extends string>(
 ): Tab {
   return others.find((key) => key === tab) ?? first;
 }
+
+/**
+ * Whether a link leads to the address that is already open. The router does
+ * nothing then, although the page may show something else by now, so it has to
+ * be reloaded. Ask before the link is followed.
+ */
+export function isOpenAddress(href: string): boolean {
+  return window.location.pathname + window.location.search === href;
+}
