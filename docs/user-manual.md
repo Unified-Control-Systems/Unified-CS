@@ -37,6 +37,29 @@ pages, and several words narrow the result. Where you choose a customer, product
 supplier or employee from more than 100, a search box above the choice finds the
 others.
 
+## Search
+
+Type at least two characters in the box at the top, or press **Ctrl+K** (**⌘K** on
+a Mac) first. It finds customers, employees, products, suppliers, quotations,
+orders and invoices in the areas you have access to, by name, number, code or
+email. Choose a result with the mouse, or with the arrow keys and Enter, to open
+it in its list.
+
+## Import records
+
+On **Import** you can add many customers, products, employees or suppliers at once.
+
+1. Choose what to import, and **Download template** for a file with the right
+   columns. Fill it in with a spreadsheet program and save it as **CSV UTF-8**.
+2. Choose the file. Nothing is saved yet: you see the first rows, and what is
+   wrong in which row.
+3. Choose **Import**. Rows with errors are left out and listed. Correct them in
+   the file and import it again; rows that are already there are not added twice.
+
+Categories, branches, departments and designations must exist before you import
+records that name them. A file holds at most 1,000 rows. An import does not change
+existing records.
+
 ## Administration
 
 Open **Organization**, **Branches**, **Custom fields**, **Users** or **Roles** in
@@ -158,6 +181,9 @@ arrive. Stock changes only when you complete it.
 To cancel an order, choose **Cancel** before it is fulfilled. An invoice made by
 mistake can be voided with **Void** until a payment is recorded.
 
+Choose **PDF** next to a quotation or invoice to download it for the customer. Your
+address and tax number on it come from **Organization**.
+
 ## Purchasing
 
 1. On **Purchase Requests** create a request and choose **Submit**.
@@ -169,6 +195,8 @@ mistake can be voided with **Void** until a payment is recorded.
 6. **Record Bill** enters the supplier's bill.
 7. On **Supplier Bills** choose **Pay Bill** when you have paid. The system records
    the payment; it does not move money.
+
+Choose **PDF** next to a purchase order to download it for the supplier.
 
 ## Finance
 
@@ -221,9 +249,9 @@ You see the reports of the areas you have access to.
 1. Choose a report, then set the dates, branch or status you need. The totals and
    the chart follow the filters. The chart shows at most the latest 12 months, or
    the 10 largest entries; the totals always cover everything.
-2. Choose **Export CSV** to save the rows you filtered, for Excel or another
-   spreadsheet program. One file holds at most 10,000 rows; for more, choose a
-   shorter period.
+2. Choose **Export CSV** to save the rows you filtered for Excel or another
+   spreadsheet program, or **Export PDF** to print or send them. A CSV file holds
+   at most 10,000 rows and a PDF 1,000; for more, choose a shorter period.
 
 The branch of an order is the branch of its warehouse. In the Sales report the
 value counts confirmed and fulfilled orders only, and in the Purchases report

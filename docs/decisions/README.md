@@ -19,6 +19,7 @@ usual options and why they fit less well; it is not a record of a discussion.
 | [ADR-011](ADR-011-row-locks.md)        | Row locks for stock, documents and access      |
 | [ADR-012](ADR-012-api-conventions.md)  | Lists in pages, answers without an envelope    |
 | [ADR-013](ADR-013-custom-fields.md)    | Values of custom fields as JSON on the record  |
+| [ADR-014](ADR-014-pdf-files.md)        | PDF files drawn in the API                     |
 
 A new record has the next number and the same sections: Status, Context, Decision,
 Alternatives, Consequences. Do not rewrite an old decision; add a new record that

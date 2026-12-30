@@ -79,7 +79,10 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 | PUR-2  | Goods received cannot exceed the order                                    | purchasing    | `concurrency.e2e-spec.ts`                                                                         | Done    |
 | PUR-3  | Supplier bills cannot exceed the order                                    | purchasing    | `concurrency.e2e-spec.ts`                                                                         | Done    |
 | FIN-1  | Finance: accounts, income, expenses, transfers, summary                   | finance       | `finance.e2e-spec.ts`, `post-payment.spec.ts`, `finance.test.tsx`                                 | Done    |
-| REP-1  | Reports with filters and export                                           | reports       | `reports.e2e-spec.ts`, `csv.spec.ts`, `reports-dashboard.test.tsx`                                | Done    |
+| REP-1  | Reports with filters, exported as CSV or PDF                              | reports       | `reports.e2e-spec.ts`, `csv.spec.ts`, `reports-dashboard.test.tsx`                                | Done    |
+| REP-2  | Quotations, invoices and purchase orders as PDF                           | documents     | `search-import-pdf.e2e-spec.ts`                                                                   | Done    |
+| GEN-1  | Search all modules, within the user's permissions                         | search        | `search-import-pdf.e2e-spec.ts`                                                                   | Done    |
+| GEN-2  | Check and import records from CSV, with a report                          | imports       | `search-import-pdf.e2e-spec.ts`, `parse-csv.spec.ts`                                              | Done    |
 | DASH-1 | Dashboard suited to the user's role                                       | dashboard     | `reports.e2e-spec.ts`, `roles-permissions.e2e-spec.ts`, `reports-dashboard.test.tsx`              | Done    |
 | NOT-1  | Notifications for approvals, invoices and payments                        | notifications | None                                                                                              | Planned |
 | FILE-1 | Upload and download files                                                 | files         | `files-hr.e2e-spec.ts`                                                                            | Partly  |
@@ -99,8 +102,13 @@ something listed under [Known gaps](#known-gaps) is missing. Test files ending i
 
 ## Known gaps
 
-- The search box in the header does nothing.
-- Reports export to CSV only, not to PDF, and cover at most 10,000 rows a file.
+- The search in the header shows at most five records of each type, without
+  leads, contacts, purchase requests or supplier bills.
+- An import only adds records; it cannot change existing ones, and takes at most
+  1,000 rows of customers, products, employees or suppliers.
+- An exported report has at most 10,000 rows as CSV and 1,000 as PDF.
+- PDF files cannot show scripts that the font lacks, such as Devanagari, and have
+  no logo.
 - Files can be uploaded for employees in the web app, but downloaded only through
   the API.
 - In the web app, a sales or purchasing document has one product line. The API

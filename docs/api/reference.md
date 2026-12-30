@@ -10,7 +10,7 @@ fields of the answers. In production both are off unless `API_DOCS` is `true`.
 ## Conventions
 
 - **Format.** Requests and responses are JSON, except file upload and download,
-  and report exports, which are CSV.
+  report exports and documents, which are CSV or PDF.
 - **Sign-in.** Send `Authorization: Bearer <access token>`. The token comes from
   `POST /auth/login` and lasts 15 minutes.
 - **Organization.** It is taken from the token. No route accepts an
@@ -323,7 +323,51 @@ The amounts in `customers` are left out without `sales.read`. A filter the repor
 | -------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /reports`             | signed in  | The reports the caller may open, with their filters, and the branches to filter by.                                                                                        |
 | `GET /reports/:key`        | see above  | Optional filters, `page`, `pageSize` (at most 100). Returns `columns`, a page of `items`, `totals` and `chart` over all matching rows. At most 120 a minute for each user. |
-| `GET /reports/:key/export` | see above  | The same filters. Answers a CSV file of at most 10,000 rows, and 400 above that. At most 10 a minute for each user; audited.                                               |
+| `GET /reports/:key/export` | see above  | The same filters. `format` is `csv` (the default, at most 10,000 rows) or `pdf` (at most 1,000); 400 above that. At most 10 a minute for each user; audited.               |
+
+## Search
+
+| Route         | Permission | Notes                                                                                                                                                   |
+| ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /search` | signed in  | Query: `q` (2 to 100 characters). Returns `groups` by `type`, each with at most 5 `items`: `id`, `title`, `detail`. At most 120 a minute for each user. |
+
+Only types the caller may read are searched: customers (`crm.read`), employees
+(`hr.read`), products and suppliers (`inventory.read`), quotations, sales orders
+and invoices (`sales.read`) and purchase orders (`purchasing.read`).
+
+## Import
+
+| `:key`                  | Permission         |
+| ----------------------- | ------------------ |
+| `customers`             | `crm.create`       |
+| `products`, `suppliers` | `inventory.create` |
+| `employees`             | `hr.create`        |
+
+| Route                        | Permission | Notes                                                                                                               |
+| ---------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------- |
+| `GET /imports`               | signed in  | What the caller may import, with the columns of each.                                                               |
+| `GET /imports/:key/template` | see above  | A CSV file with only the header.                                                                                    |
+| `POST /imports/:key/check`   | see above  | Body: `csv`, the content of the file. Returns the counts, the first rows and the errors of each row. Saves nothing. |
+| `POST /imports/:key`         | see above  | Body: `csv`. Saves the rows without errors. Returns `total`, `imported`, `failed` and `errors`; audited.            |
+
+A file has at most 1,000 rows and 1 MB, in UTF-8, with commas or semicolons.
+Columns are found by name, in any order; capitals, spaces and underscores do not
+matter, and active custom fields are columns too. Categories, branches,
+departments and designations are given by name or code. Dates are `YYYY-MM-DD` or
+in the organization's format. Rows that repeat an existing SKU, code or email, or
+a customer's name and email, are errors. Together, both `POST` routes can be used
+20 times a minute.
+
+## Documents
+
+| Route                            | Permission        | Notes                                                                           |
+| -------------------------------- | ----------------- | ------------------------------------------------------------------------------- |
+| `GET /sales/quotations/:id/pdf`  | `sales.read`      | The quotation as PDF.                                                           |
+| `GET /sales/invoices/:id/pdf`    | `sales.read`      | The invoice as PDF. Lists the lines of its order if they add up to the invoice. |
+| `GET /purchasing/orders/:id/pdf` | `purchasing.read` | The purchase order as PDF.                                                      |
+
+They show the organization's contact and tax details from its settings. At most 60
+a minute for each user.
 
 ## Files
 
