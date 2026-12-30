@@ -10,7 +10,6 @@ export const SYSTEM_JOBS = {
 } as const;
 
 export const NOTIFICATION_JOBS = {
-  LOW_STOCK_ALERT: 'notifications.low-stock-alert',
   DOMAIN_NOTIFICATION: 'notifications.domain',
 } as const;
 

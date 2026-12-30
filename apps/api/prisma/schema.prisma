@@ -529,6 +529,8 @@ model Notification {
   type           NotificationType @default(INFO)
   title          String
   message        String
+  /// Address in the web app of the record it is about.
+  link           String?
   isRead         Boolean          @default(false)
   readAt         DateTime?
 

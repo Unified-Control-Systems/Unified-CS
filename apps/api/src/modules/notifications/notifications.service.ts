@@ -27,6 +27,7 @@ export class NotificationsService {
           type: true,
           title: true,
           message: true,
+          link: true,
           isRead: true,
           readAt: true,
           createdAt: true,
@@ -45,6 +46,15 @@ export class NotificationsService {
       notifications,
       unreadCount,
     };
+  }
+
+  /** Marks every notification of the user as read, also those not listed. */
+  async markAllAsRead(organizationId: string, userId: string) {
+    const { count } = await this.prisma.notification.updateMany({
+      where: { organizationId, userId, isRead: false },
+      data: { isRead: true, readAt: new Date() },
+    });
+    return { message: 'Notifications marked as read', count };
   }
 
   async markAsRead(

@@ -20,7 +20,10 @@ import { PrismaService } from '../../common/database/prisma.service.js';
 import { lockTenantRow } from '../../common/database/row-lock.js';
 import { QueuesService } from '../../common/queues/queues.service.js';
 import { generateDocumentNumber } from '../../common/utils/document-number.js';
+import { createOrganizationFormat } from '../../common/utils/organization-format.js';
+import { listLink } from '../../common/utils/list-link.js';
 import { postPayment } from '../finance/post-payment.js';
+import { notify } from '../notifications/notify.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
 import { readSettings } from '../organizations/organization-settings.js';
 import {
@@ -892,6 +895,20 @@ export class SalesService {
         },
       });
 
+      if (invoice.status !== SalesInvoiceStatus.DRAFT) {
+        const { regional } = await readSettings(tx, organizationId);
+        await notify(
+          tx,
+          organizationId,
+          { permission: 'sales.invoice', except: [userId] },
+          {
+            title: 'New sales invoice',
+            message: `${invoice.invoiceNumber} for ${invoice.customer.name}: ${createOrganizationFormat(regional).money(totalAmount)}.`,
+            link: listLink('sales', 'invoices', invoice.invoiceNumber),
+          },
+        );
+      }
+
       return invoice;
     });
   }
@@ -1022,6 +1039,20 @@ export class SalesService {
           },
         },
       });
+
+      const { regional } = await readSettings(tx, organizationId);
+      const { money } = createOrganizationFormat(regional);
+      await notify(
+        tx,
+        organizationId,
+        { permission: 'sales.invoice', except: [userId] },
+        {
+          type: 'SUCCESS',
+          title: 'Payment received',
+          message: `${money(amount)} received from ${invoice.customer.name} for ${invoice.invoiceNumber}. ${clampedPaid >= total ? 'It is paid in full.' : `${money(roundMoney(total - clampedPaid))} is still open.`}`,
+          link: listLink('sales', 'invoices', invoice.invoiceNumber),
+        },
+      );
 
       return { payment, invoice: updatedInvoice };
     });

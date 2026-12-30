@@ -33,6 +33,20 @@ export class NotificationsController {
     );
   }
 
+  @Patch('read-all')
+  async markAllAsRead(@Req() request: Request) {
+    const user = request.user;
+
+    if (!user) {
+      throw new Error('Authenticated user context is missing');
+    }
+
+    return this.notificationsService.markAllAsRead(
+      user.organizationId,
+      user.sub,
+    );
+  }
+
   @Patch(':id/read')
   async markAsRead(
     @Param('id', ParseUUIDPipe) notificationId: string,

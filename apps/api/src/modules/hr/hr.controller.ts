@@ -164,7 +164,11 @@ export class HrController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateLeaveRequestDto,
   ) {
-    return this.hrService.createLeaveRequest(req.user.organizationId, dto);
+    return this.hrService.createLeaveRequest(
+      req.user.organizationId,
+      req.user.sub,
+      dto,
+    );
   }
 
   @Patch('leaves/:id/approve')

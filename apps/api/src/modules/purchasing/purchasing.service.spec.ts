@@ -11,6 +11,8 @@ import { PurchasingService } from './purchasing.service.js';
 
 vi.mock('../finance/post-payment.js', () => ({ postPayment: vi.fn() }));
 
+vi.mock('../notifications/notify.js', () => ({ notify: vi.fn() }));
+
 describe('PurchasingService', () => {
   const orgId = '11111111-1111-1111-1111-111111111111';
   const userId = '22222222-2222-2222-2222-222222222222';
@@ -19,6 +21,7 @@ describe('PurchasingService', () => {
   const productId = '55555555-5555-5555-5555-555555555555';
 
   const mockTx = {
+    setting: { findMany: vi.fn(async () => []) },
     $queryRaw: vi.fn().mockResolvedValue([]),
     purchaseRequest: { findFirst: vi.fn(), update: vi.fn() },
     purchaseOrder: { findFirst: vi.fn(), update: vi.fn() },

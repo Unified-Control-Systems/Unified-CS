@@ -4,8 +4,6 @@ import type { Queue } from 'bullmq';
 import type { AuditEventJobPayload } from './audit-queue.processor.js';
 import type {
   DomainNotificationJobPayload,
-  LowStockAlertJobPayload,
-  NotificationJobPayload,
 } from './notifications-queue.processor.js';
 import {
   AUDIT_JOBS,
@@ -21,7 +19,7 @@ export class QueuesService {
     @InjectQueue(QUEUE_NAMES.SYSTEM)
     private readonly systemQueue: Queue<SystemHealthCheckPayload>,
     @InjectQueue(QUEUE_NAMES.NOTIFICATIONS)
-    private readonly notificationsQueue: Queue<NotificationJobPayload>,
+    private readonly notificationsQueue: Queue<DomainNotificationJobPayload>,
     @InjectQueue(QUEUE_NAMES.AUDIT)
     private readonly auditQueue: Queue<AuditEventJobPayload>,
   ) {}
@@ -30,15 +28,6 @@ export class QueuesService {
     return this.systemQueue.add(SYSTEM_JOBS.HEALTH_CHECK, {
       requestedAt: new Date().toISOString(),
       source,
-    });
-  }
-
-  async enqueueLowStockAlert(
-    payload: Omit<LowStockAlertJobPayload, 'triggeredAt'>,
-  ) {
-    return this.notificationsQueue.add(NOTIFICATION_JOBS.LOW_STOCK_ALERT, {
-      ...payload,
-      triggeredAt: new Date().toISOString(),
     });
   }
 

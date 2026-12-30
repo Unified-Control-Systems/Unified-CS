@@ -32,7 +32,7 @@ describe('QueuesService', () => {
     );
   });
 
-  it('enqueues system health-check, low-stock alert, and audit event jobs', async () => {
+  it('enqueues system health-check, notification, and audit event jobs', async () => {
     mockSystemQueue.add.mockResolvedValue({ id: 'sys-1' });
     mockNotificationsQueue.add.mockResolvedValue({ id: 'notif-1' });
     mockAuditQueue.add.mockResolvedValue({ id: 'aud-1' });
@@ -43,19 +43,16 @@ describe('QueuesService', () => {
       expect.objectContaining({ source: 'unit-test' }),
     );
 
-    await service.enqueueLowStockAlert({
+    await service.enqueueDomainNotification({
       organizationId: 'org-1',
-      productId: 'prod-1',
-      warehouseId: 'wh-1',
-      productSku: 'SKU-1',
-      productName: 'Scanner',
-      warehouseName: 'Main',
-      quantityAvailable: 3,
-      threshold: 5,
+      userId: 'user-1',
+      type: 'INFO',
+      title: 'Title',
+      message: 'Message',
     });
     expect(mockNotificationsQueue.add).toHaveBeenCalledWith(
-      NOTIFICATION_JOBS.LOW_STOCK_ALERT,
-      expect.objectContaining({ productSku: 'SKU-1', quantityAvailable: 3 }),
+      NOTIFICATION_JOBS.DOMAIN_NOTIFICATION,
+      expect.objectContaining({ userId: 'user-1', title: 'Title' }),
     );
 
     await service.enqueueAuditEvent({

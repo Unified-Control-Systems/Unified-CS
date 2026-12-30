@@ -21,7 +21,11 @@ import { PrismaService } from '../../common/database/prisma.service.js';
 import { lockTenantRow } from '../../common/database/row-lock.js';
 import { QueuesService } from '../../common/queues/queues.service.js';
 import { generateDocumentNumber } from '../../common/utils/document-number.js';
+import { createOrganizationFormat } from '../../common/utils/organization-format.js';
+import { listLink } from '../../common/utils/list-link.js';
 import { postPayment } from '../finance/post-payment.js';
+import { notify } from '../notifications/notify.js';
+import { readSettings } from '../organizations/organization-settings.js';
 import { StockLedgerService } from '../inventory/stock-ledger.service.js';
 import {
   CreateGoodsReceiptDto,
@@ -201,12 +205,29 @@ export class PurchasingService {
 
   async submitRequest(organizationId: string, id: string) {
     return this.prisma.$transaction(async (tx) => {
-      await this.lockRequest(
+      const { requestNumber, requestedById } = await this.lockRequest(
         tx,
         organizationId,
         id,
         PurchaseRequestStatus.DRAFT,
         'submitted',
+      );
+      const requester =
+        requestedById &&
+        (await tx.user.findUnique({
+          where: { id: requestedById },
+          select: { firstName: true, lastName: true },
+        }));
+      await notify(
+        tx,
+        organizationId,
+        // Nobody can review their own request.
+        { permission: 'purchasing.approve', except: [requestedById] },
+        {
+          title: 'Purchase request to review',
+          message: `${requestNumber}${requester ? ` from ${requester.firstName} ${requester.lastName}` : ''} waits for approval.`,
+          link: listLink('purchasing', 'requests', requestNumber),
+        },
       );
       return tx.purchaseRequest.update({
         where: { id },
@@ -282,6 +303,22 @@ export class PurchasingService {
           metadata: { requestNumber: request.requestNumber },
         },
       });
+
+      if (request.requestedById) {
+        const approved = status === PurchaseRequestStatus.APPROVED;
+        const reason = rejectionReason ? ` Reason: ${rejectionReason}` : '';
+        await notify(
+          tx,
+          organizationId,
+          { user: { id: request.requestedById } },
+          {
+            type: approved ? 'SUCCESS' : 'WARNING',
+            title: `Purchase request ${approved ? 'approved' : 'rejected'}`,
+            message: `Your request ${request.requestNumber} was ${approved ? 'approved' : 'rejected'}.${reason}`,
+            link: listLink('purchasing', 'requests', request.requestNumber),
+          },
+        );
+      }
 
       return reviewed;
     });
@@ -824,6 +861,18 @@ export class PurchasingService {
         },
       });
 
+      const { regional } = await readSettings(tx, organizationId);
+      await notify(
+        tx,
+        organizationId,
+        { permission: 'purchasing.create', except: [userId] },
+        {
+          title: 'New supplier bill',
+          message: `${invoice.supplier.name} billed ${createOrganizationFormat(regional).money(totalAmount)} (${invoiceNumber}).`,
+          link: listLink('purchasing', 'invoices', invoiceNumber),
+        },
+      );
+
       return invoice;
     });
 
@@ -926,6 +975,20 @@ export class PurchasingService {
           },
         },
       });
+
+      const { regional } = await readSettings(tx, organizationId);
+      const { money } = createOrganizationFormat(regional);
+      await notify(
+        tx,
+        organizationId,
+        { permission: 'purchasing.create', except: [userId] },
+        {
+          type: 'SUCCESS',
+          title: 'Supplier paid',
+          message: `${money(amount)} paid to ${invoice.supplier.name} for ${invoice.invoiceNumber}. ${clampedPaid >= total ? 'It is paid in full.' : `${money(roundMoney(total - clampedPaid))} is still open.`}`,
+          link: listLink('purchasing', 'invoices', invoice.invoiceNumber),
+        },
+      );
 
       return { payment, invoice: updatedInvoice };
     });

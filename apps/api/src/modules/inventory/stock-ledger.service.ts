@@ -2,12 +2,11 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
 
 import { Prisma, StockMovementType } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
-import { QueuesService } from '../../common/queues/queues.service.js';
+import { listLink } from '../../common/utils/list-link.js';
 
 export type PrismaTx = Prisma.TransactionClient;
 
@@ -38,7 +37,6 @@ export interface ReserveStockParams {
 export class StockLedgerService {
   constructor(
     private readonly prisma: PrismaService,
-    @Optional() private readonly queuesService?: QueuesService,
   ) {}
 
   /** Returns the stock row locked for the rest of the transaction. */
@@ -412,25 +410,11 @@ export class StockLedgerService {
               type: 'WARNING',
               title,
               message,
+              link: listLink('inventory', 'stock', input.productSku),
             },
           });
         }
       }),
     );
-
-    if (this.queuesService) {
-      void this.queuesService
-        .enqueueLowStockAlert({
-          organizationId: input.organizationId,
-          productId: input.productId,
-          warehouseId: input.warehouseId,
-          productSku: input.productSku,
-          productName: input.productName,
-          warehouseName: input.warehouseName,
-          quantityAvailable: available,
-          threshold: input.threshold,
-        })
-        .catch(() => undefined);
-    }
   }
 }

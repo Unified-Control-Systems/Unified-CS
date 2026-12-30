@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HrService } from './hr.service.js';
 
+vi.mock('../notifications/notify.js', () => ({ notify: vi.fn() }));
+
 describe('HrService', () => {
   const orgId = '11111111-1111-1111-1111-111111111111';
   const empId = '22222222-2222-2222-2222-222222222222';
@@ -14,6 +16,7 @@ describe('HrService', () => {
   const reviewerId = '44444444-4444-4444-4444-444444444444';
 
   const mockPrisma = {
+    setting: { findMany: vi.fn(async () => []) },
     $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn((cb: (tx: unknown) => unknown) => cb(mockPrisma)),
     designation: {
@@ -85,7 +88,7 @@ describe('HrService', () => {
   it('rejects leave request when endDate is before startDate', async () => {
     mockPrisma.employee.findFirst.mockResolvedValue({ id: empId });
     await expect(
-      service.createLeaveRequest(orgId, {
+      service.createLeaveRequest(orgId, reviewerId, {
         employeeId: empId,
         startDate: '2026-12-10',
         endDate: '2026-12-05',

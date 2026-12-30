@@ -17,6 +17,10 @@ import {
 import { CustomFieldsService } from '../custom-fields/custom-fields.service.js';
 import { PrismaService } from '../../common/database/prisma.service.js';
 import { lockTenantRow } from '../../common/database/row-lock.js';
+import { createOrganizationFormat } from '../../common/utils/organization-format.js';
+import { listLink } from '../../common/utils/list-link.js';
+import { notify } from '../notifications/notify.js';
+import { readSettings } from '../organizations/organization-settings.js';
 import {
   CreateDesignationDto,
   CreateEmployeeDocumentDto,
@@ -60,6 +64,19 @@ function leaveDaysInYear(
   const from = Math.max(leave.startDate.getTime(), Date.UTC(year, 0, 1));
   const to = Math.min(leave.endDate.getTime(), Date.UTC(year, 11, 31));
   return Math.max(Math.round((to - from) / DAY_MS) + 1, 0);
+}
+
+/** Employees need not be linked to their user, so the email counts as well. */
+function userOfEmployee(employee: {
+  userId: string | null;
+  email: string;
+}): Prisma.UserWhereInput {
+  return {
+    OR: [
+      ...(employee.userId ? [{ id: employee.userId }] : []),
+      { email: { equals: employee.email, mode: 'insensitive' } },
+    ],
+  };
 }
 
 @Injectable()
@@ -487,7 +504,11 @@ export class HrService {
     return toPage(items, total, query);
   }
 
-  async createLeaveRequest(organizationId: string, dto: CreateLeaveRequestDto) {
+  async createLeaveRequest(
+    organizationId: string,
+    userId: string,
+    dto: CreateLeaveRequestDto,
+  ) {
     const startDate = toDateOnly(dto.startDate);
     const endDate = toDateOnly(dto.endDate);
     if (endDate < startDate) {
@@ -501,7 +522,7 @@ export class HrService {
       await lockTenantRow(tx, 'Employee', organizationId, dto.employeeId);
       const employee = await tx.employee.findFirst({
         where: { id: dto.employeeId, organizationId },
-        select: { id: true },
+        select: { id: true, userId: true, email: true },
       });
       if (!employee) throw new NotFoundException('Employee not found');
 
@@ -517,7 +538,7 @@ export class HrService {
         LeaveStatus.APPROVED,
       ]);
 
-      return tx.leaveRequest.create({
+      const leave = await tx.leaveRequest.create({
         data: {
           organizationId,
           ...period,
@@ -534,7 +555,41 @@ export class HrService {
           },
         },
       });
+
+      const { firstName, lastName, employeeCode } = leave.employee;
+      const ownUsers = await tx.user.findMany({
+        where: { organizationId, ...userOfEmployee(employee) },
+        select: { id: true },
+      });
+      await notify(
+        tx,
+        organizationId,
+        {
+          permission: 'hr.approve',
+          except: [userId, ...ownUsers.map(({ id }) => id)],
+        },
+        {
+          title: 'Leave request to review',
+          message: `${firstName} ${lastName} asks for ${await this.describeLeave(tx, leave)}.`,
+          link: listLink('employees', 'leaves', employeeCode),
+        },
+      );
+      return leave;
     });
+  }
+
+  /** Such as "sick leave from 04/01/2027 to 06/01/2027". */
+  private async describeLeave(
+    tx: Prisma.TransactionClient,
+    leave: LeaveRequest,
+  ): Promise<string> {
+    const { regional } = await readSettings(tx, leave.organizationId);
+    const { day } = createOrganizationFormat(regional);
+    const [from, to] = [leave.startDate, leave.endDate].map((date) =>
+      day(date.toISOString().slice(0, 10)),
+    );
+    const period = from === to ? `on ${from}` : `from ${from} to ${to}`;
+    return `${leave.leaveType.toLowerCase()} leave ${period}`;
   }
 
   async reviewLeaveRequest(
@@ -584,7 +639,7 @@ export class HrService {
         ]);
       }
 
-      return tx.leaveRequest.update({
+      const reviewed = await tx.leaveRequest.update({
         where: { id },
         data: {
           status,
@@ -606,6 +661,21 @@ export class HrService {
           },
         },
       });
+
+      const approved = status === LeaveStatus.APPROVED;
+      const notes = reviewed.reviewNotes ? ` ${reviewed.reviewNotes}` : '';
+      // Without a link: employees need no access to the HR pages.
+      await notify(
+        tx,
+        organizationId,
+        { user: userOfEmployee(leave.employee) },
+        {
+          type: approved ? 'SUCCESS' : 'WARNING',
+          title: `Leave ${approved ? 'approved' : 'rejected'}`,
+          message: `Your ${await this.describeLeave(tx, leave)} was ${approved ? 'approved' : 'rejected'}.${notes}`,
+        },
+      );
+      return reviewed;
     });
   }
 

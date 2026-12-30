@@ -87,16 +87,21 @@ describe('Infrastructure Health, Redis & BullMQ (e2e)', () => {
     });
     expect(auditJob.id).toBeDefined();
 
-    const notifJob = await ctx.queues.enqueueLowStockAlert({
-      organizationId: '00000000-0000-0000-0000-000000000000',
-      productId: '00000000-0000-0000-0000-000000000001',
-      warehouseId: '00000000-0000-0000-0000-000000000002',
-      productSku: 'E2E-SKU',
-      productName: 'E2E Item',
-      warehouseName: 'E2E Warehouse',
-      quantityAvailable: 1,
-      threshold: 5,
+    const user = await ctx.prisma.user.findFirstOrThrow();
+    const title = `Infra ${Date.now()}`;
+    const notifJob = await ctx.queues.enqueueDomainNotification({
+      organizationId: user.organizationId,
+      userId: user.id,
+      type: 'INFO',
+      title,
+      message: 'Infra',
     });
     expect(notifJob.id).toBeDefined();
+    await vi.waitFor(async () => {
+      const { count } = await ctx.prisma.notification.deleteMany({
+        where: { title },
+      });
+      expect(count).toBe(1);
+    });
   });
 });
