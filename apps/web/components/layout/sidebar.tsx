@@ -15,6 +15,7 @@ import {
   ChevronDown,
   Building2,
   GitBranch,
+  ListPlus,
   Boxes,
   ShieldCheck,
   UserRound,
@@ -137,6 +138,12 @@ const navigation: { label: string; items: NavigationItem[] }[] = [
         name: "Branches",
         href: "/settings/branches",
         icon: GitBranch,
+        anyOf: ["organization.read"],
+      },
+      {
+        name: "Custom fields",
+        href: "/settings/custom-fields",
+        icon: ListPlus,
         anyOf: ["organization.read"],
       },
       {

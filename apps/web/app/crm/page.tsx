@@ -11,6 +11,10 @@ import {
   Plus,
 } from "lucide-react";
 
+import {
+  CustomFieldInputs,
+  RecordCustomFields,
+} from "@/components/custom-fields";
 import { AppShell } from "@/components/layout/app-shell";
 import { PagedSection } from "@/components/paged-section";
 import { RecordSelect } from "@/components/record-select";
@@ -19,7 +23,13 @@ import {
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
+import {
+  toCustomFieldValues,
+  useCustomFields,
+  type CustomFieldValues,
+} from "@/lib/custom-fields";
 import { useOrganizationFormat } from "@/lib/organization-config";
+import { usePermissions } from "@/lib/permissions";
 import { usePagedList } from "@/lib/use-paged-list";
 
 interface Lead {
@@ -38,6 +48,7 @@ interface Customer {
   email?: string | null;
   phone?: string | null;
   industry?: string | null;
+  customFields?: CustomFieldValues;
   _count?: { contacts: number; opportunities: number };
 }
 
@@ -90,6 +101,10 @@ export default function CrmPage() {
   // A new version loads what is on the screen again.
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((prev) => prev + 1);
+
+  const access = usePermissions();
+  const customFields = useCustomFields("CUSTOMER");
+  const [customInput, setCustomInput] = useState<Record<string, string>>({});
 
   const leads = usePagedList<Lead>(
     tab === "leads" ? "crm/leads" : null,
@@ -223,9 +238,11 @@ export default function CrmPage() {
           email: customerForm.email || undefined,
           phone: customerForm.phone || undefined,
           industry: customerForm.industry || undefined,
+          customFields: toCustomFieldValues(customFields, customInput),
         }),
       });
       setCustomerForm({ name: "", email: "", phone: "", industry: "" });
+      setCustomInput({});
       reload();
     } catch (err) {
       setError(
@@ -514,7 +531,7 @@ export default function CrmPage() {
                         {customers.items.map((c) => (
                           <div
                             key={c.id}
-                            className="flex items-center justify-between rounded-lg border border-black/10 dark:border-white/10 px-4 py-3 text-sm"
+                            className="flex flex-wrap items-center justify-between rounded-lg border border-black/10 dark:border-white/10 px-4 py-3 text-sm"
                           >
                             <div>
                               <div className="font-medium">{c.name}</div>
@@ -527,6 +544,14 @@ export default function CrmPage() {
                               {c._count?.contacts ?? 0} contacts ·{" "}
                               {c._count?.opportunities ?? 0} deals
                             </span>
+                            <RecordCustomFields
+                              fields={customFields}
+                              values={c.customFields}
+                              path={`crm/customers/${c.id}`}
+                              name={c.name}
+                              canEdit={access.can("crm.update")}
+                              onSaved={reload}
+                            />
                           </div>
                         ))}
                       </PagedSection>
@@ -608,6 +633,11 @@ export default function CrmPage() {
                         })
                       }
                       className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <CustomFieldInputs
+                      fields={customFields}
+                      values={customInput}
+                      onChange={setCustomInput}
                     />
                     <button
                       type="submit"

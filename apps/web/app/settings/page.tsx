@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { Building2, GitBranch, ShieldCheck, Users } from "lucide-react";
+import {
+  Building2,
+  GitBranch,
+  ListPlus,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
 
 import { SettingsPage } from "@/components/settings/settings-page";
 import { usePermissions } from "@/lib/permissions";
@@ -20,6 +26,13 @@ const SECTIONS = [
     description: "The places and teams your people belong to.",
     permission: "organization.read",
     icon: GitBranch,
+  },
+  {
+    href: "/settings/custom-fields",
+    title: "Custom fields",
+    description: "Your own fields for customers, products and employees.",
+    permission: "organization.read",
+    icon: ListPlus,
   },
   {
     href: "/settings/users",

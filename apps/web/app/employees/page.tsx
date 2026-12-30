@@ -13,6 +13,10 @@ import {
   Trash2,
 } from "lucide-react";
 
+import {
+  CustomFieldInputs,
+  RecordCustomFields,
+} from "@/components/custom-fields";
 import { AppShell } from "@/components/layout/app-shell";
 import { PagedSection } from "@/components/paged-section";
 import { RecordSelect } from "@/components/record-select";
@@ -25,7 +29,13 @@ import {
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
+import {
+  toCustomFieldValues,
+  useCustomFields,
+  type CustomFieldValues,
+} from "@/lib/custom-fields";
 import { useOrganizationFormat } from "@/lib/organization-config";
+import { usePermissions } from "@/lib/permissions";
 import { usePagedList } from "@/lib/use-paged-list";
 
 interface RefItem {
@@ -44,6 +54,7 @@ interface Employee {
   phone?: string | null;
   employmentType: string;
   status: string;
+  customFields?: CustomFieldValues;
   branch?: PlaceOption | null;
   department?: PlaceOption | null;
   designation?: RefItem | null;
@@ -125,6 +136,10 @@ export default function EmployeesPage() {
   // A new version loads what is on the screen again.
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((prev) => prev + 1);
+
+  const access = usePermissions();
+  const customFields = useCustomFields("EMPLOYEE");
+  const [customInput, setCustomInput] = useState<Record<string, string>>({});
 
   const employees = usePagedList<Employee>(
     tab === "employees" ? "hr/employees" : null,
@@ -228,6 +243,7 @@ export default function EmployeesPage() {
           departmentId: empForm.departmentId || undefined,
           designationId: empForm.designationId || undefined,
           phone: empForm.phone || undefined,
+          customFields: toCustomFieldValues(customFields, customInput),
         }),
       });
       setEmpForm({
@@ -241,6 +257,7 @@ export default function EmployeesPage() {
         designationId: "",
         employmentType: "FULL_TIME",
       });
+      setCustomInput({});
       reload();
     } catch (err) {
       setError(
@@ -592,6 +609,11 @@ export default function EmployeesPage() {
                       </option>
                     ))}
                   </select>
+                  <CustomFieldInputs
+                    fields={customFields}
+                    values={customInput}
+                    onChange={setCustomInput}
+                  />
                   <button
                     type="submit"
                     className="w-full rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background"
@@ -644,6 +666,21 @@ export default function EmployeesPage() {
                         }
                       />
                     </div>
+
+                    <RecordCustomFields
+                      key={selectedEmployee.id}
+                      fields={customFields}
+                      values={selectedEmployee.customFields}
+                      path={`hr/employees/${selectedEmployee.id}`}
+                      name={`${selectedEmployee.firstName} ${selectedEmployee.lastName}`}
+                      canEdit={access.can("hr.update")}
+                      onSaved={(values) =>
+                        setSelectedEmployee({
+                          ...selectedEmployee,
+                          customFields: values,
+                        })
+                      }
+                    />
 
                     <div className="grid gap-4 md:grid-cols-2">
                       <div>

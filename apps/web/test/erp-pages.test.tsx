@@ -6,6 +6,7 @@ const mockErpFetch = vi.fn();
 const mockLoadShellSession = vi.fn();
 
 const UNPAGED = [
+  'custom-fields',
   'hr/designations',
   'inventory/categories',
   'inventory/warehouses',

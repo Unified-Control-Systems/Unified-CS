@@ -19,6 +19,11 @@ const TABS = [
     label: "Branches & departments",
     permission: "organization.read",
   },
+  {
+    href: "/settings/custom-fields",
+    label: "Custom fields",
+    permission: "organization.read",
+  },
   { href: "/settings/users", label: "Users", permission: "users.read" },
   { href: "/settings/roles", label: "Roles", permission: "roles.read" },
 ];

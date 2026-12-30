@@ -3,6 +3,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
 } from "react";
 
 const CONTROL =
@@ -73,6 +74,33 @@ export function TextField({
         <input
           type="text"
           {...input}
+          {...ids}
+          onChange={(event) => onValueChange(event.target.value)}
+          className={CONTROL}
+        />
+      )}
+    </Field>
+  );
+}
+
+export function TextAreaField({
+  label,
+  hint,
+  isFilter,
+  onValueChange,
+  ...textarea
+}: CommonProps &
+  Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "value">) {
+  return (
+    <Field
+      label={label}
+      hint={hint}
+      required={textarea.required}
+      isFilter={isFilter}
+    >
+      {(ids) => (
+        <textarea
+          {...textarea}
           {...ids}
           onChange={(event) => onValueChange(event.target.value)}
           className={CONTROL}

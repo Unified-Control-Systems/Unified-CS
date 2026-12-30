@@ -12,6 +12,10 @@ import {
   Warehouse as WarehouseIcon,
 } from "lucide-react";
 
+import {
+  CustomFieldInputs,
+  RecordCustomFields,
+} from "@/components/custom-fields";
 import { AppShell } from "@/components/layout/app-shell";
 import { PagedSection } from "@/components/paged-section";
 import { RecordSelect } from "@/components/record-select";
@@ -20,7 +24,13 @@ import {
   loadShellSession,
   type ShellSession,
 } from "@/lib/erp-client";
+import {
+  toCustomFieldValues,
+  useCustomFields,
+  type CustomFieldValues,
+} from "@/lib/custom-fields";
 import { useOrganizationFormat } from "@/lib/organization-config";
+import { usePermissions } from "@/lib/permissions";
 import { useErpData } from "@/lib/use-erp-data";
 import { usePagedList, type Page } from "@/lib/use-paged-list";
 
@@ -41,6 +51,7 @@ interface Product {
   sellingPrice: string | number;
   reorderLevel: number;
   isActive: boolean;
+  customFields?: CustomFieldValues;
   category?: { id: string; name: string; code: string } | null;
   stocks?: { quantityOnHand: number; quantityReserved: number }[];
 }
@@ -120,6 +131,10 @@ export default function InventoryPage() {
   // A new version loads what is on the screen again.
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((prev) => prev + 1);
+
+  const access = usePermissions();
+  const customFields = useCustomFields("PRODUCT");
+  const [customInput, setCustomInput] = useState<Record<string, string>>({});
 
   const products = usePagedList<Product>(
     tab === "catalog" ? "inventory/products" : null,
@@ -239,6 +254,7 @@ export default function InventoryPage() {
           costPrice: Number(prodForm.costPrice || 0),
           sellingPrice: Number(prodForm.sellingPrice || 0),
           reorderLevel: Number(prodForm.reorderLevel || 0),
+          customFields: toCustomFieldValues(customFields, customInput),
         }),
       });
       setProdForm({
@@ -249,6 +265,7 @@ export default function InventoryPage() {
         sellingPrice: "",
         reorderLevel: "5",
       });
+      setCustomInput({});
       reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create product");
@@ -480,6 +497,14 @@ export default function InventoryPage() {
                                 {prod.reorderLevel}
                               </div>
                             </div>
+                            <RecordCustomFields
+                              fields={customFields}
+                              values={prod.customFields}
+                              path={`inventory/products/${prod.id}`}
+                              name={prod.name}
+                              canEdit={access.can("inventory.update")}
+                              onSaved={reload}
+                            />
                           </div>
                         );
                       })}
@@ -569,6 +594,11 @@ export default function InventoryPage() {
                         })
                       }
                       className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <CustomFieldInputs
+                      fields={customFields}
+                      values={customInput}
+                      onChange={setCustomInput}
                     />
                     <button
                       type="submit"
